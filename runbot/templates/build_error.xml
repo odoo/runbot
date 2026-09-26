@@ -51,7 +51,7 @@
                     <t groups="!base.group_user" t-out="build_error.responsible.sudo().github_login or 'Assigned'"/>
                   </t>
                   <t t-else="">
-                    <a groups="base.group_user" t-attf-href="/runbot/errors/assign/{{build_error.id}}" data-runbot="action" role="button" class="btn btn-primary btn-sm">Assign to me</a>
+                    <action-button groups="base.group_user" t-attf-data-url="/runbot/error/{{build_error.id}}/assign" class="btn btn-primary btn-sm">Assign to me</action-button>
                   </t>
                 </td>
                 <td class="text-nowrap">
@@ -160,7 +160,7 @@
                           <t groups="!base.group_user" t-out="build_error.responsible.sudo().github_login or 'Assigned'"/>
                         </t>
                         <t t-else="">
-                          <a groups="base.group_user" t-attf-href="/runbot/errors/assign/{{build_error.id}}" data-runbot="action" role="button" class="btn btn-primary btn-ssm">Assign to me</a>
+                          <action-button groups="base.group_user" t-attf-data-url="/runbot/error/{{build_error.id}}/assign" class="btn btn-primary btn-ssm">Assign to me</action-button>
                         </t>
                       </dd>
                       <dt>Team</dt>

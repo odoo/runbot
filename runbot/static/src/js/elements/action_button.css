@@ -1,0 +1,4 @@
+action-button[disabled] {
+    cursor: progress;
+    opacity: var(--bs-btn-disabled-opacity, 0.65);
+}
