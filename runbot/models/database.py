@@ -25,3 +25,4 @@ class Database(models.Model):
                 records |= res
             else:
                 records |= super().create(vals)
+        return records

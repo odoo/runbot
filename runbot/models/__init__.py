@@ -15,6 +15,7 @@ from . import custom_trigger
 from . import database
 from . import docker
 from . import host
+from . import host_maintenance_script
 from . import ir_action
 from . import ir_cron
 from . import ir_http

@@ -76,6 +76,8 @@ class Runbot(models.AbstractModel):
         self._commit()
         self._reload_nginx()
         self._commit()
+        self._run_maintenance_scripts(host)
+        self._commit()
         return processed
 
     def _get_build_to_assign(self):
@@ -194,6 +196,27 @@ class Runbot(models.AbstractModel):
 
         for build in killable_build:
             build._ask_kill(message='Build automatically killed, new build found.')
+
+    def _run_maintenance_scripts(self, host):
+        now = fields.Datetime.now()
+        scripts = self.env['runbot.host.maintenance.script'].search(['|', ('host_ids', '=', False), ('host_ids', 'in', host.ids)])
+        for script in scripts:
+            last_state = script.state_ids.filtered(lambda s: s.host_id == host)
+            if last_state.last_run and last_state.last_run + timedelta(minutes=script.interval_minutes) > now:
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    output = script._run_python(host)
+            except Exception as e:
+                _logger.warning('Host maintenance script %s failed: %s', script.name, e)
+                output = {'error': str(e).split(' while evaluating\n')[0], 'result': False}  # split on while evaluating to remove the script content
+            values = {'last_run': now, 'last_error': output['error'], 'last_result': output['result']}
+
+            if last_state:
+                last_state.write(values)
+            else:
+                self.env['runbot.host.maintenance.script.state'].create({'script_id': script.id, 'host_id': host.id, **values})
+            self._commit()
 
     def _reload_nginx(self):
         env = self.env
