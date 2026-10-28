@@ -1,0 +1,53 @@
+<odoo>
+    <record id="host_maintenance_script_form" model="ir.ui.view">
+        <field name="name">runbot.host.maintenance.script.form</field>
+        <field name="model">runbot.host.maintenance.script</field>
+        <field name="arch" type="xml">
+            <form string="Host Maintenance Script">
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="bg-danger" invisible="active"/>
+                    <group>
+                        <field name="name"/>
+                        <field name="active"/>
+                        <field name="host_ids" widget="many2many_tags"/>
+                        <field name="interval_minutes"/>
+                    </group>
+                    <group string="Python code">
+                        <field name="python_code" nolabel="1" colspan="2" widget="ace" options="{'mode': 'python'}"/>
+                    </group>
+                    <group string="Executions">
+                        <field name="state_ids" nolabel="1" colspan="2" readonly="1">
+                            <list>
+                                <field name="host_id"/>
+                                <field name="last_run"/>
+                                <field name="last_error"/>
+                                <field name="last_result"/>
+                            </list>
+                        </field>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="host_maintenance_script_list" model="ir.ui.view">
+        <field name="name">runbot.host.maintenance.script.list</field>
+        <field name="model">runbot.host.maintenance.script</field>
+        <field name="arch" type="xml">
+            <list string="Host Maintenance Scripts" decoration-muted="not active">
+                <field name="name"/>
+                <field name="active" widget="boolean_toggle"/>
+                <field name="host_ids" widget="many2many_tags"/>
+                <field name="interval_minutes"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="open_view_host_maintenance_script" model="ir.actions.act_window">
+        <field name="name">Host Maintenance Scripts</field>
+        <field name="res_model">runbot.host.maintenance.script</field>
+        <field name="view_mode">list,form</field>
+        <field name="path">host-maintenance-script</field>
+    </record>
+</odoo>

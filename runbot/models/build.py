@@ -15,6 +15,7 @@ from pathlib import Path
 
 from dateutil import parser
 from markupsafe import Markup
+import psycopg2
 from psycopg2 import sql
 from psycopg2.extensions import TransactionRollbackError
 
@@ -1328,6 +1329,13 @@ class BuildResult(models.Model):
         """Return the repo build path"""
         self.ensure_one()
         return self.env['runbot.runbot']._path('build', self.dest, *paths)
+
+    def _pg_container_connect(self, db_name):
+        self.ensure_one()
+        return psycopg2.connect(
+            dbname=db_name, host=self._path('pgsock'), user='postgres',
+            connect_timeout=5, options='-c lock_timeout=5s -c statement_timeout=60s',
+        )
 
     def _http_log_url(self):
         return f'{self.host_id._build_url(self)}logs/'

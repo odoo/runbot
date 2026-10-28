@@ -56,6 +56,7 @@
         'views/dashboard_views.xml',
         'views/dockerfile_views.xml',
         'views/host_views.xml',
+        'views/host_maintenance_script_views.xml',
         'views/oauth_provider_views.xml',
         'views/repo_views.xml',
         'views/res_config_settings_views.xml',

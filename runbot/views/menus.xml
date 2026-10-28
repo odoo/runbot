@@ -13,7 +13,9 @@
     <menuitem  id="runbot_menu_bundle_custom_trigger" parent="menu_objects" sequence="70" action="action_bundle_custom_trigger"/>
     <menuitem name="Bundle Tags" id="menu_bundle_tag" action="action_bundle_tag" parent="menu_objects" sequence="80"/>
 
-    <menuitem name="Hosts" id="runbot_menu_host_tree" parent="runbot_menu_root" sequence="300" action="open_view_host_tree" groups="runbot.group_runbot_admin"/>
+    <menuitem name="Hosts" id="runbot_menu_host_root" parent="runbot_menu_root" sequence="300" groups="runbot.group_runbot_admin"/>
+    <menuitem name="Hosts" id="runbot_menu_host_tree" parent="runbot_menu_host_root" sequence="10" action="open_view_host_tree" groups="runbot.group_runbot_admin"/>
+    <menuitem name="Host Maintenance Scripts" id="runbot_menu_host_maintenance_script" parent="runbot_menu_host_root" sequence="20" action="open_view_host_maintenance_script" groups="runbot.group_runbot_admin"/>
 
     <menuitem id="runbot_menu_trigger_root" parent="runbot_menu_root" sequence="500" name="Triggers" groups="runbot.group_runbot_admin,runbot.group_runbot_advanced_user"/>
 
