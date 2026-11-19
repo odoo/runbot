@@ -1,0 +1,33 @@
+data-table {
+    display: block;
+}
+
+data-table[data-group="true"] {
+    .table-group-divider > tr > th {
+        cursor: pointer;
+    }
+
+    .table-group-toggler {
+        width: 1rem;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        text-align: start;
+
+        &::before {
+            content: "\25BC";
+        }
+    }
+
+    .table-group-hidden {
+        .table-group-toggler::before {
+            content: "\25B6";
+            font-size: x-small;
+        }
+
+        > tr:not(:has(> th)) {
+            display: none;
+        }
+    }
+}
