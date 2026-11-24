@@ -1,7 +1,7 @@
 import datetime
 import secrets
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, parse_qsl
 
 import jwt
 import requests
@@ -130,14 +130,14 @@ class Connector(models.Model):
                             }
                         )
                         r.raise_for_status()
-                        response = r.json()
+                        response = dict(parse_qsl(r.text))
                         # same as IAT, adjust by about 10mn to limit risk of a
                         # token expiring in the middle of an operation
                         expiry = fields.Datetime.now() + datetime.timedelta(
-                            response['expires_in'] - 600,
+                            seconds=int(response['expires_in']) - 600,
                         )
                         slef.write({
-                            'access_token': response['access_token'],
+                            'auth_token': response['access_token'],
                             'refresh_token': response['refresh_token'],
                             'auth_expires_at': expiry,
                         })
