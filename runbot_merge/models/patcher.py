@@ -63,27 +63,27 @@ def parse_show(p: Patch) -> ParseResult:
     lines = (l + '\n' for l in p.patch.splitlines(keepends=False))
     if not next(lines, '').startswith("commit "):
         raise ValidationError("Invalid patch")
-    name, email = parseaddr(
-        expect(next(lines, ''), "Author:", "Missing author")
-            .split(maxsplit=1)[1])
-    date: str = next(lines, '')
-    header, date = date.split(maxsplit=1)
-    author = (name, email, date)
-    if header.startswith("Date:"):
-        committer = author
-    elif header.startswith("AuthorDate:"):
-        commit = expect(next(lines, ''), "Commit:", "Missing committer")
-        commit_date = expect(next(lines, ''), "CommitDate:", "Missing commit date")
-        name, email = parseaddr(commit.split(maxsplit=1)[1])
-        committer = (name, email, commit_date.split(maxsplit=1)[1])
-    else:
-        raise ValidationError(
-            "Invalid patch: expected 'Date:' or 'AuthorDate:' pseudo-header, "
-            f"found {header}.\nOnly 'medium' and 'fuller' formats are supported")
+    name = email = date = commit_name = commit_email = commit_date = ''
+    while not (h := next(lines, ' ')).isspace():
+        if h.startswith("Author:"):
+            name, email = commit_name, commmit_email = parseaddr(
+                h.removeprefix('Author:').rstrip()
+            )
+        elif h.startswith('Commit:'):
+            commit_name, commit_email = parseaddr(
+                h.removeprefix('Commit:').rstrip()
+            )
+        elif h.startswith('Date:'):
+            date = commit_date = h.removeprefix('Date:').rstrip()
+        elif h.startswith('AuthorDate:'):
+            date = h.removeprefix('AuthorDate:').rstrip()
+        elif h.startswith('CommitDate:'):
+            commit_date = h.removeprefix('CommitDate:').rstrip()
 
-    # skip possible extra headers before the message
-    while not next(lines, ' ').isspace():
-        continue
+    if not name:
+        raise ValidationError("Missing author")
+    author = (name, email, date)
+    committer = (commit_name, commit_email, commit_date)
 
     body = []
     while (l := next(lines, '')) and l.startswith('    '):
@@ -104,7 +104,10 @@ def parse_format_patch(p: Patch) -> ParseResult:
         raise ValidationError("multipart patches are not supported.")
 
     name, email = parseaddr(m['from'])
-    author = (name, email, m['date'])
+    if date := m['date']:
+        author = (name, email, date)
+    else:
+        author = (name, email)
     msg = re.sub(r'^\[PATCH( \d+/\d+)?\] ', '', m['subject'])
     body, _, rest = m.get_payload().partition('---\n')
     if body:

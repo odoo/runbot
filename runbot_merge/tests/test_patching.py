@@ -1,5 +1,7 @@
+import datetime
 import threading
 import xmlrpc.client
+from datetime import UTC
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
@@ -330,8 +332,7 @@ def test_patch_conflict(env, project, repo, users):
 CREATE_FILE_FORMAT_PATCH = """\
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: 3 Discos Down <bar@example.org>
-Date: Sat, 24 Apr 2021 17:09:14 +0000
-Subject: [PATCH] [I18N] whop
+{date}Subject: [PATCH] [I18N] whop
 
 whop whop
 ---
@@ -353,8 +354,7 @@ index 000000000000..d00491fd7e5b
 CREATE_FILE_SHOW = """\
 commit 0000000000000000000000000000000000000000
 Author: 3 Discos Down <bar@example.org>
-Date:   2021-04-24T17:09:14Z
-
+{date}
     [I18N] whop
     
     whop whop
@@ -368,9 +368,14 @@ index 000000000000..d00491fd7e5b
 +1
 """
 
+
 @pytest.mark.parametrize('patch', [
-    pytest.param(CREATE_FILE_SHOW, id='show'),
-    pytest.param(CREATE_FILE_FORMAT_PATCH, id='format-patch'),
+    pytest.param(CREATE_FILE_SHOW.format(
+        date="Date:   2021-04-24T17:09:14Z\n"
+    ), id='show'),
+    pytest.param(CREATE_FILE_FORMAT_PATCH.format(
+        date="Date: Sat, 24 Apr 2021 17:09:14 +0000\n"
+    ), id='format-patch'),
 ])
 def test_apply_creation(env, project, repo, users, patch):
     assert repo.read_tree(repo.commit('master')) == {
@@ -396,6 +401,32 @@ def test_apply_creation(env, project, repo, users, patch):
     assert HEAD.message == "[I18N] whop\n\nwhop whop"
     assert HEAD.author['name'] == "3 Discos Down"
     assert HEAD.author['email'] == "bar@example.org"
+    assert HEAD.author['date'] == '2021-04-24T17:09:14Z'
+
+
+COMMITTER = "Committer: Bill McClintock <billMcClintockMashups@youtube.com>\n"
+@pytest.mark.parametrize('patch', [
+    pytest.param(CREATE_FILE_SHOW.format(date=""), id='show-medium'),
+    pytest.param(CREATE_FILE_SHOW.format(date=COMMITTER), id='show-full'),
+    pytest.param(CREATE_FILE_SHOW.format(
+        date=f"AuthorDate:   2021-04-24T17:09:14Z\n{COMMITTER}"
+    ), id='show-fuller'),
+    pytest.param(CREATE_FILE_FORMAT_PATCH.format(date=""), id='format-patch'),
+])
+def test_maidenless(env, project, repo, users, patch):
+    """these patches got no dates"""
+
+    env['runbot_merge.patch'].create({
+        'target': project.branch_ids.id,
+        'repository': project.repo_ids.id,
+        'patch': patch,
+    })
+    before = datetime.datetime.now(UTC)
+    env.run_crons()
+    after = datetime.datetime.now(UTC)
+
+    head = repo.commit('master')
+    assert before <= datetime.datetime.fromisoformat(head.committer['date']) <= after
 
 def test_apply_empty(env, project, repo, users):
     with repo:
