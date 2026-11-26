@@ -2554,7 +2554,7 @@ class Commit(models.Model):
         else:
             dec = statuses_decompressor
 
-        for commit in self:
+        for commit in self.with_context(bin_size=False):
             if commit.statuses_compressed:
                 d = dec.copy()
                 commit.statuses = (d.decompress(commit.statuses_compressed) + d.flush()).decode()
@@ -2568,7 +2568,7 @@ class Commit(models.Model):
                 comp = statuses_compressor = zlib.compressobj(level=9, memLevel=9, wbits=-15, zdict=f.read())
         else:
             comp = statuses_compressor
-        for commit in self:
+        for commit in self.with_context(bin_size=False):
             if commit.statuses and commit.statuses != '{}':
                 c = comp.copy()
                 commit.statuses_compressed = c.compress(commit.statuses.encode()) + c.flush()
