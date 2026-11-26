@@ -753,3 +753,46 @@ def test_sync_commits_count(port, env, project, repo, users, config) -> None:
     assert not pr_id.squash
     env.run_crons()
     assert pr_id.squash
+
+def test_automation_crash(env, project, repo, users, config) -> None:
+    selection = env['ir.model.fields.selection'].search([
+        ('value', '=', 'failure'),
+        ('field_id.name', '=', 'state'),
+        ('field_id.model', '=', 'runbot_merge.stagings')
+    ])
+    auto = env['base.automation'].create({
+        'name': 'error',
+        'trigger': 'on_state_set',
+        'model_id': selection.field_id.model_id.id,
+        'trigger_field_ids': selection.field_id.ids,
+        'trg_selection_field_id': selection.id,
+        'filter_pre_domain': [('state', '=', 'pending')],
+        'filter_domain': [('state', '=', 'failure')],
+        'action_server_ids': [(0, 0, {
+            'name': "error",
+            'state': 'code',
+            'model_id': selection.field_id.model_id.id,
+            'code': '1/0',
+        })]
+    })
+
+    with repo:
+        [m] = repo.make_commits(None, Commit('initial', tree={'m': 'm'}), ref='heads/master')
+
+        repo.make_commits(m, Commit('thing1', tree={}), ref='heads/other1')
+        pr1 = repo.make_pr(target='master', head='other1')
+        repo.post_status(pr1.head, 'success')
+        pr1.post_comment('hansen r+', config['role_reviewer']['token'])
+    env.run_crons()
+
+    with repo:
+        repo.post_status('staging.master', 'failure')
+    env.run_crons()
+
+    st = env['runbot_merge.stagings'].search([], context={'active_test': False})
+    assert st and st.state == 'failure'
+
+    assert auto.message_ids.mapped('body') == [
+        "<p>Crashed on runbot_merge.stagings(1,): division by zero</p>",
+        "<p>Automation Rule created</p>",
+    ]

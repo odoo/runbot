@@ -1,7 +1,7 @@
 {
     'name': 'merge bot',
     'version': '1.24',
-    'depends': ['contacts', 'mail', 'website'],
+    'depends': ['contacts', 'mail', 'website', 'base_automation'],
     'data': [
         'security/security.xml',
         'security/ir.model.access.csv',
@@ -11,6 +11,7 @@
         'models/crons/cleanup_scratch_branches.xml',
         'data/runbot_merge.pull_requests.feedback.template.csv',
         'views/res_partner.xml',
+        'views/base_automation.xml',
         'views/runbot_merge_project.xml',
         'views/batch.xml',
         'views/mergebot.xml',

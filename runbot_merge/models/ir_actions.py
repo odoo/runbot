@@ -1,8 +1,11 @@
 import json
+import logging
 
 import requests
 
 from odoo import models
+
+_logger = logging.getLogger(__name__)
 
 class ExtendedServerActionContext(models.Model):
     _inherit = 'ir.actions.server'
@@ -24,3 +27,32 @@ class ExtendedServerActionContext(models.Model):
             )
         )
         return ctx
+
+
+class CrashSafeAutomation(models.Model):
+    _name = 'base.automation'
+    _inherit = ['mail.thread', 'base.automation']
+
+    def _process(self, records, domain_post=None):
+        # duplicates callee but...
+        automation_done = self._context.get('__action_done', {})
+        records_done = automation_done.get(self, records.browse())
+        records -= records_done
+        if not records:
+            return
+
+        try:
+            with self.env.cr.savepoint():
+                super()._process(records, domain_post=domain_post)
+        except Exception as e:
+            # exc_info into server actions / safe_eval is useless, so just use
+            # error and stack info (to know the trigger call)
+            _logger.error(
+                "Automation %r crashed on %s: %s",
+                self.sudo().name, records, e, stack_info=True,
+            )
+            self.message_post(
+                body=f"Crashed on {records}: {e}",
+                subtype_xmlid="mail.mt_comment",
+                partner_ids=self.env.ref('runbot_merge.group_admin').users.partner_id.ids,
+            )
