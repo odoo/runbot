@@ -2610,6 +2610,7 @@ class Stagings(models.Model):
 
     staged_at = fields.Datetime(default=fields.Datetime.now, index=True)
     staging_end = fields.Datetime(store=True)
+    staged_at_relative = fields.Float(compute='_compute_duration')
     staging_duration = fields.Float(compute='_compute_duration')
     timeout_limit = fields.Datetime(store=True, compute='_compute_timeout_limit')
     reason = fields.Text("Reason for final state (if any)", tracking=True)
@@ -2632,7 +2633,10 @@ class Stagings(models.Model):
     @api.depends('staged_at', 'staging_end')
     def _compute_duration(self):
         for s in self:
-            s.staging_duration = ((s.staging_end or fields.Datetime.now()) - s.staged_at).total_seconds()
+            s.staged_at_relative = (fields.Datetime.now() - s.staged_at).total_seconds()
+            s.staging_duration = \
+                (s.staging_end - s.staged_at).total_seconds() if s.staging_end \
+                else s.staged_at_relative
 
     @api.depends('target.name', 'state', 'reason')
     def _compute_display_name(self):

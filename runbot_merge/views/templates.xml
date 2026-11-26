@@ -301,13 +301,21 @@
                         </li>
                     </ul>
                     <t t-call="runbot_merge.staging-statuses">
-                        Staged <span t-field="staging.staged_at" t-options="{'widget': 'relative'}"/>
-                        <wbr/>
-                        (duration <span t-field="staging.staging_duration" t-options="{
-                            'widget': 'duration',
-                            'format': 'short',
-                            'round': 'minute'
-                        }"/>)
+                        <t t-set="gen_opts" t-value="{'widget': 'duration', 'format': 'short'}"/>
+                        Staged
+                        <t t-if="staging.staged_at_relative > 12*3600">
+                            <span t-field="staging.staged_at" t-options="{'widget': 'relative'}"/>
+                        </t>
+                        <t t-else="">
+                            <t t-set="at_round" t-value="'minute' if staging.staged_at_relative >= 60 else 'second'"/>
+                            <span t-field="staging.staged_at_relative" t-options="{**gen_opts, 'round': at_round}"/>
+                            ago
+                        </t>
+                        <t t-if="staging.staging_end">
+                            <t t-set="duration_round" t-value="'minute' if staging.staging_duration >= 60 else 'second'"/>
+                            <wbr/>
+                            (duration <span t-field="staging.staging_duration" t-options="{**gen_opts, 'round': duration_round}"/>)
+                        </t>
                     </t>
                 </li>
             </t>
