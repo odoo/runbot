@@ -442,9 +442,9 @@
                     <div class="oe_title">
                         <h1><field name="sha"/></h1>
                     </div>
-                    <field name="statuses" widget="json"/>
+                    <field name="statuses" widget="text"/>
                     <separator string="Pull Requests"/>
-                    <field name="pull_requests" nolabel="1">
+                    <field name="pull_requests">
                         <tree>
                             <button type="object" name="get_formview_action" icon="fa-external-link" title="open pr"/>
                             <field name="display_name"/>
@@ -452,7 +452,7 @@
                         </tree>
                     </field>
                     <separator string="Stagings (commits)"/>
-                    <field name="commit_ids" nolabel="1" readonly="1">
+                    <field name="commit_ids" readonly="1">
                         <tree>
                             <button type="object" name="get_formview_action" icon="fa-external-link" title="open commit"/>
                             <field name="target"/>
@@ -462,7 +462,7 @@
                         </tree>
                     </field>
                     <separator string="Stagings (heads)"/>
-                    <field name="head_ids" nolabel="1" readonly="1">
+                    <field name="head_ids" readonly="1">
                         <tree>
                             <button type="object" name="get_formview_action" icon="fa-external-link" title="open head"/>
                             <field name="target"/>
