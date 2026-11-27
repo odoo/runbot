@@ -6,9 +6,7 @@ overhead, or FBI backdoors oh wait forget about that last one.
 """
 from __future__ import annotations
 
-import collections
 import contextlib
-import dataclasses
 import logging
 import pathlib
 import re
@@ -19,14 +17,12 @@ from dataclasses import dataclass
 from datetime import timedelta
 from email import message_from_string, policy
 from email.utils import parseaddr
-from itertools import chain
 from typing import Union
 
 from markupsafe import Markup
 
 from odoo import models, fields, api
 from odoo.exceptions import ValidationError
-from odoo.tools.mail import plaintext2html
 
 from .pull_requests import Branch
 from .. import git
@@ -109,9 +105,9 @@ def parse_format_patch(p: Patch) -> ParseResult:
     else:
         author = (name, email)
     msg = re.sub(r'^\[PATCH( \d+/\d+)?\] ', '', m['subject'])
-    body, _, rest = m.get_payload().partition('---\n')
+    body, _, rest = m.get_content().replace('\r\n', '\n').partition('---\n')
     if body:
-        msg += '\n\n' + body.replace('\r\n', '\n')
+        msg += '\n\n' + body
 
     # split off the signature, per RFC 3676 § 4.3.
     # leave the diffstat in as it *should* not confuse tooling?

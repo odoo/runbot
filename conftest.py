@@ -1627,7 +1627,7 @@ class Environment:
         self._db = db
         self._uid = None
         self._password = None
-        self._object = xmlrpc.client.ServerProxy(f'http://localhost:{port}/xmlrpc/2/object')
+        self._object = requests.Session()
         self.login('admin', 'admin')
         self._context = {}
 
@@ -1653,11 +1653,31 @@ class Environment:
 
     def __call__(self, model, method, *args, **kwargs):
         kwargs['context'] = {**self._context, **kwargs.get('context', {})}
-        return self._object.execute_kw(
-            self._db, self._uid, self._password,
-            model, method,
-            args, kwargs
+        r = self._object.post(
+            f'http://localhost:{self._port}/jsonrpc',
+            headers={'Content-Type': 'application/json'},
+            data=json.dumps({
+                'id': None, 'jsonrpc': '2.0', 'method': 'call',
+                'params': {
+                    'service': 'object', 'method': 'execute_kw',
+                    'args': [
+                        self._db, self._uid, self._password,
+                        model, method,
+                        args, kwargs
+                    ]
+                }
+            }, default=json_default)
         )
+        try:
+            r.raise_for_status()
+        except Exception:
+            raise xmlrpc.client.Fault(r.status_code, r.reason)
+        res = r.json()
+        if (err := res.get('error')) is not None:
+            # FIXME: error codes are custom per etype not http
+            # FIXME: non-odoo exceptions have the full stacktrace
+            raise xmlrpc.client.Fault(err['code'], err['data']['message'])
+        return res['result']
 
     def __getitem__(self, name):
         return Model(self, name)
@@ -1688,6 +1708,13 @@ class Environment:
         self('base', 'run_crons', [], **kw)
         # sleep for some time as a lot of crap may have happened (?)
         wait_for_hook()
+
+def json_default(obj):
+    if isinstance(obj, datetime.datetime):
+        return obj.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(obj, datetime.date):
+        return obj.strftime("%Y-%m-%d")
+    return str(obj)
 
 class Model:
     __slots__ = ['env', '_name', '_ids', '_fields']
