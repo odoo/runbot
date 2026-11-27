@@ -525,7 +525,7 @@ class TestUpgradeFlow(RunbotCase):
                             f'unzip -q {zip_name}',
                             f'mkdir -p /data/build/datadir/filestore/{db_name}',
                             f'mv filestore/* /data/build/datadir/filestore/{db_name}',
-                            f'createdb {db_name} -T template0',
+                            f'createdb {db_name} -T template_runbot',
                             f'psql -q {db_name} < dump.sql',
                             'cd /data/build',
                             'rm -r restore',
