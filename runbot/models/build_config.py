@@ -479,7 +479,7 @@ class ConfigStep(models.Model):
     sub_command = fields.Char('Subcommand', tracking=True)
     extra_params = fields.Char('Extra cmd args', tracking=True)
     additionnal_env = fields.Char('Extra env', help='Example: foo=bar;bar=foo. Cannot contains \' ', tracking=True)
-    enable_log_db = fields.Boolean("Enable log db", default=True)
+    enable_log_db = fields.Boolean("Enable log db", default=True)  # TODO rename to collect_logs, logs are now collected from the json log file
     demo_mode = fields.Selection(
         [('default', 'Default'), ('without_demo', 'Without Demo'), ('with_demo', 'With Demo')],
         "Install demo data", default='default', tracking=True, required=True,
