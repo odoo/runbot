@@ -409,19 +409,6 @@ confused (and will probably timeout).
                     'source': 'insert',
                 })
 
-    def action_create_app(self):
-        return self.env['runbot_merge.github_connector.appwizard'].create({
-            'project_id': self.id,
-        }).open()
-
-    def action_connectors(self):
-        return {
-            'type': 'ir.actions.act_window',
-            'name': 'Github Connectors',
-            'res_model': 'runbot_merge.github_connector',
-            'view_mode': 'tree,form',
-        }
-
     def unlink(self):
         self.env['runbot_merge.stagings'].with_context(active_test=False).search([
             ('target', 'in', self.branch_ids.ids)

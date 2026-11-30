@@ -90,7 +90,6 @@ class AppController(Controller):
     )
     def created(self, wizard, code: str, state: str) -> str | Response:
         secret = wizard.secret
-        project = wizard.project_id
         wizard.unlink()
         if state != secret:
             return Response("Incorrect state", status=400)
@@ -111,10 +110,6 @@ class AppController(Controller):
             'private_key': appinfo['pem'],
             'webhook_secret': appinfo['webhook_secret'],
         })
-
-        if project:
-            project.github_id = obj.id
-            obj = project
 
         return request.redirect(
             obj.get_base_url() + '/web#' + urlencode({

@@ -18,11 +18,6 @@
                     <button type="object" name="action_prepare_freeze"
                             string="View Freeze" class="oe_highlight"
                             invisible="not freeze_id"/>
-                    <button type="object" name="action_create_app"
-                            invisible="method == 'app'"
-                            string="Create Github App"/>
-                    <button type="object" name="action_connectors"
-                            string="Manage Github Connectors"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -147,7 +142,6 @@
         <field name="arch" type="xml">
             <form>
                 <sheet>
-                    <field name="project_id"/>
                     <form action="https://github.com" method="POST" target="_blank">
                         <input type="submit" value="Send!"/>
                     </form>
@@ -162,7 +156,7 @@
         <field name="arch" type="xml">
             <tree>
                 <header>
-                    <button name="action_create_app" type="object" string="Create Github App"/>
+                    <button name="action_create_app" type="object" string="Create Github App" display="always"/>
                 </header>
                 <field name="name"/>
                 <field name="method"/>
@@ -191,6 +185,7 @@
                            <field name="fp_pat"/>
                        </group>
                        <group invisible="method != 'app'">
+                           <field name="slug"/>
                            <field name="app_url" widget="url"/>
                            <field name="app_id" options="{'enable_formatting': false}"/>
                            <field name="client_id"/>

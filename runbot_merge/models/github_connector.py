@@ -205,7 +205,6 @@ class AppWizard(models.TransientModel):
     _name = 'runbot_merge.github_connector.appwizard'
     _description = 'Github App Wizard'
 
-    project_id = fields.Many2one('runbot_merge.project')
     secret = fields.Char(required=True, default=lambda _: secrets.token_hex(8))
 
     def open(self):
