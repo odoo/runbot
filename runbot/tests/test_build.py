@@ -770,7 +770,7 @@ class TestBuildResult(RunbotCase):
         offset = datetime.datetime(2024, 2, 4, 2, 42) - datetime.datetime(2025, 1, 1, 12, 00)
         self.assertEqual(build._get_faketime_offset(), offset)
         cmd = build._cmd(py_version=3)
-        self.assertIn(f'faketime -f {int(offset.total_seconds())} python3 odoo/server.py', str(cmd))
+        self.assertIn(f'faketime --disable-shm -f {int(offset.total_seconds())} python3 odoo/server.py', str(cmd))
 
         # the fake clock of a child starts where the parent one was when the child was created
         with patch('odoo.addons.runbot.models.build.time') as mock_time:  # ensure build_time has the expected value
@@ -783,7 +783,7 @@ class TestBuildResult(RunbotCase):
         second_child = build._add_child({})
         second_child.build_start = datetime.datetime(2025, 1, 1, 14, 00)
         self.assertEqual(second_child._get_faketime_offset(), datetime.datetime(2024, 2, 4, 4, 42) - datetime.datetime(2025, 1, 1, 14, 00))
-        self.assertIn(f'faketime -f {int(second_child._get_faketime_offset().total_seconds())} python3 odoo/server.py', str(second_child._cmd(py_version=3)))
+        self.assertIn(f'faketime --disable-shm -f {int(second_child._get_faketime_offset().total_seconds())} python3 odoo/server.py', str(second_child._cmd(py_version=3)))
 
     def test_format_message(self):
         def get_log(message):

@@ -1676,7 +1676,7 @@ class BuildResult(models.Model):
 
         command_wrapper = []
         if (faketime_offset := self._get_faketime_offset()) is not None:
-            command_wrapper = ['faketime', '-f', f'{int(faketime_offset.total_seconds()):+d}']
+            command_wrapper = ['faketime', '--disable-shm', '-f', f'{int(faketime_offset.total_seconds()):+d}']
 
         addons_paths = self._get_addons_path()
         (server_commit, server_file) = self._get_server_info()
