@@ -19,7 +19,7 @@ class ForwardportCheck(models.Model):
     _cron_name = "runbot_merge.port_forward.followup"
     _logger = _logger.getChild('followup')
 
-    batch_id = fields.Many2one('runbot_merge.batch', required=True, index=True)
+    batch_id = fields.Many2one('runbot_merge.batch', required=True, index=True, ondelete='cascade')
 
     @api.model_create_multi
     def create(self, vals_list):

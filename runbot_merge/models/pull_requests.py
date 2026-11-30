@@ -99,7 +99,7 @@ class Repository(models.Model):
 
     sequence = fields.Integer(default=50, group_operator=None)
     name = fields.Char(required=True)
-    project_id = fields.Many2one('runbot_merge.project', required=True, index=True)
+    project_id = fields.Many2one('runbot_merge.project', required=True, index=True, ondelete="cascade")
     status_ids = fields.One2many('runbot_merge.repository.status', 'repo_id', string="Required Statuses")
 
     group_id = fields.Many2one('res.groups', default=lambda self: self.env.ref('base.group_user'))
@@ -318,7 +318,7 @@ class Branch(models.Model):
     id: int
 
     name = fields.Char(required=True)
-    project_id = fields.Many2one('runbot_merge.project', required=True, index=True)
+    project_id = fields.Many2one('runbot_merge.project', required=True, index=True, ondelete="cascade")
 
     active_staging_id = fields.Many2one(
         'runbot_merge.stagings', compute='_compute_active_staging', store=True, index=True,
@@ -448,9 +448,9 @@ class PullRequests(models.Model):
     id: int
     display_name: str
 
-    target = fields.Many2one('runbot_merge.branch', required=True, index=True, tracking=True)
+    target = fields.Many2one('runbot_merge.branch', required=True, index=True, tracking=True, ondelete='cascade')
     target_sequence = fields.Integer(related='target.sequence')
-    repository = fields.Many2one('runbot_merge.repository', required=True)
+    repository = fields.Many2one('runbot_merge.repository', required=True, ondelete='cascade')
     project = fields.Many2one(related='repository.project_id')
     # NB: check that target & repo have same project & provide project related?
 
@@ -1409,10 +1409,11 @@ For your own safety I've ignored *everything in your entire comment*.
         the overrides as *fields* can be recursive, but...
         """
         if 'overrides' in fnames:
-            descendants_or_self = self.concat(*self._iter_descendants())
-            self.env.add_to_compute(self._fields['status'], descendants_or_self)
-            self.env.add_to_compute(self._fields['statuses_full'], descendants_or_self)
-            self.env.add_to_compute(self._fields['state'], descendants_or_self)
+            for pr in self:
+                descendants_or_self = pr.concat(*pr._iter_descendants())
+                self.env.add_to_compute(self._fields['status'], descendants_or_self)
+                self.env.add_to_compute(self._fields['statuses_full'], descendants_or_self)
+                self.env.add_to_compute(self._fields['state'], descendants_or_self)
         super().modified(fnames, create, before)
 
     applicable_statuses = fields.Many2many(
@@ -2393,7 +2394,7 @@ class StagingCommits(models.Model):
                    "commit, never a uniquifier"
     _log_access = False
 
-    staging_id = fields.Many2one('runbot_merge.stagings', required=True)
+    staging_id = fields.Many2one('runbot_merge.stagings', required=True, ondelete="cascade")
     commit_id = fields.Many2one('runbot_merge.commit', index=True, required=True)
     repository_id = fields.Many2one('runbot_merge.repository', required=True)
 
@@ -2418,7 +2419,7 @@ class StagingHeads(models.Model):
                    "uniquifier (discarded on success)"
     _log_access = False
 
-    staging_id = fields.Many2one('runbot_merge.stagings', required=True)
+    staging_id = fields.Many2one('runbot_merge.stagings', required=True, ondelete="cascade")
     commit_id = fields.Many2one('runbot_merge.commit', index=True, required=True)
     repository_id = fields.Many2one('runbot_merge.repository', required=True)
 

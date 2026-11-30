@@ -25,8 +25,8 @@ class StagingBatch(models.Model):
     _log_access = False
     _order = 'id'
 
-    runbot_merge_batch_id = fields.Many2one('runbot_merge.batch', required=True)
-    runbot_merge_stagings_id = fields.Many2one('runbot_merge.stagings', required=True)
+    runbot_merge_batch_id = fields.Many2one('runbot_merge.batch', required=True, ondelete="cascade")
+    runbot_merge_stagings_id = fields.Many2one('runbot_merge.stagings', required=True, ondelete="cascade")
 
     def init(self):
         super().init()

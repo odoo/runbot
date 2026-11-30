@@ -142,7 +142,7 @@ class ReviewRights(models.Model):
     _description = "mapping of review rights between partners and repos"
 
     partner_id = fields.Many2one('res.partner', required=True, ondelete='cascade')
-    repository_id = fields.Many2one('runbot_merge.repository', required=True)
+    repository_id = fields.Many2one('runbot_merge.repository', required=True, ondelete='cascade')
     review = fields.Boolean(default=False)
     self_review = fields.Boolean(default=False)
 

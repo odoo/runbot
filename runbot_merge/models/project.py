@@ -421,3 +421,15 @@ confused (and will probably timeout).
             'res_model': 'runbot_merge.github_connector',
             'view_mode': 'tree,form',
         }
+
+    def unlink(self):
+        self.env['runbot_merge.stagings'].with_context(active_test=False).search([
+            ('target', 'in', self.branch_ids.ids)
+        ]).unlink()
+        prs = self.env['runbot_merge.pull_requests'].search([('target', 'in', self.branch_ids.ids)])
+        batches = prs.batch_id
+        prs.unlink()
+        batches.unlink()
+        self.branch_ids.unlink()
+        self.repo_ids.unlink()
+        super().unlink()
