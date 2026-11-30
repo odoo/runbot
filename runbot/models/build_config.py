@@ -142,7 +142,7 @@ def union(modules, build, dynamic_vars, element):
 class Config(models.Model):
     _name = 'runbot.build.config'
     _description = "Build config"
-    _inherit = "mail.thread"
+    _inherit = ["mail.thread", "runbot.workload.resources"]
 
     name = fields.Char('Config name', required=True, tracking=True, help="Unique name for config please use trigram as postfix for custom configs")
     active = fields.Boolean('Active', default=True, tracking=True)
@@ -653,6 +653,8 @@ class ConfigStep(models.Model):
             if docker_params['cpu_limit'] and config_data.get('cpu_limit_factor'):
                 docker_params['cpu_limit'] = int(docker_params['cpu_limit'] * min(float(config_data['cpu_limit_factor']), 3))
 
+            if 'cpus' not in docker_params and not self.container_cpus and build.cpu_max:
+                docker_params['cpus'] = build.cpu_max
             container_cpus = float(self.container_cpus or self.env['ir.config_parameter'].sudo().get_param('runbot.runbot_containers_cpus', 0))
             if 'cpus' not in docker_params and container_cpus:
                 logical_cpu_count = psutil.cpu_count(logical=True)

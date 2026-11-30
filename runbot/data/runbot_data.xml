@@ -12,6 +12,19 @@
         <field name="icon">tasks</field>
     </record>
 
+    <data noupdate="1">
+        <record model="runbot.workload.category" id="runbot.workload_category_build">
+            <field name="name">Builds</field>
+            <field name="code">build</field>
+        </record>
+        <record model="runbot.workload.category" id="runbot.workload_category_dev_container">
+            <field name="name">Dev containers</field>
+            <field name="code">dev_container</field>
+            <field name="stop_after">120</field>
+            <field name="archive_after">24</field>
+        </record>
+    </data>
+
     <record model="runbot.project" id="runbot.main_project">
         <field name="name">R&amp;D</field>
     </record>

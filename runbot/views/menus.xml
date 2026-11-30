@@ -14,6 +14,8 @@
     <menuitem name="Bundle Tags" id="menu_bundle_tag" action="action_bundle_tag" parent="menu_objects" sequence="80"/>
 
     <menuitem name="Hosts" id="runbot_menu_host_tree" parent="runbot_menu_root" sequence="300" action="open_view_host_tree" groups="runbot.group_runbot_admin"/>
+    <menuitem id="runbot_menu_dev_container" parent="runbot_menu_root" sequence="310" action="action_dev_container" groups="runbot.group_runbot_admin"/>
+    <menuitem id="runbot_menu_workload_category" parent="runbot_menu_root" sequence="320" action="action_workload_category" groups="runbot.group_runbot_admin"/>
 
     <menuitem id="runbot_menu_trigger_root" parent="runbot_menu_root" sequence="500" name="Triggers" groups="runbot.group_runbot_admin,runbot.group_runbot_advanced_user"/>
 

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from . import workload
 from . import batch
 from . import branch
 from . import build

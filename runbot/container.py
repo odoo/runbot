@@ -236,7 +236,7 @@ def docker_run(*args, **kwargs):
     return _docker_run(*args, **kwargs)
 
 
-def _docker_run(cmd=False, log_path=False, build_dir=False, container_name=False, image_tag=False, exposed_ports=None, cpu_limit=None, cpu_period=100000, cpus=0, memory=None, shm_size='128m', preexec_fn=None, ro_volumes=None, env_variables=None, network_enabled=False):
+def _docker_run(cmd=False, log_path=False, build_dir=False, container_name=False, image_tag=False, exposed_ports=None, cpu_limit=None, cpu_period=100000, cpus=0, memory=None, shm_size='128m', preexec_fn=None, ro_volumes=None, env_variables=None, network_enabled=False, oom_score_adj=None):
     """Run tests in a docker container
     :param run_cmd: command string to run in container
     :param log_path: path to the logfile that will contain odoo stdout and stderr
@@ -252,6 +252,7 @@ def _docker_run(cmd=False, log_path=False, build_dir=False, container_name=False
     :params ro_volumes: dict of dest:source volumes to mount readonly in builddir
     :params env_variables: list of environment variables
     :params network_enabled: enable network boolean.
+    :params oom_score_adj: kernel OOM killer priority of the container processes (higher is killed first)
     """
     assert cmd and log_path and build_dir and container_name
     image_tag = image_tag or 'odoo:DockerDefault'
@@ -280,6 +281,7 @@ else
     "$@"
     TEST_EXIT_CODE=$?
 fi
+cat /sys/fs/cgroup/memory.peak > /data/build/signals/mempeak-{container_name} 2>/dev/null
 set -e
 touch /data/build/signals/end-{container_name}
 exit $TEST_EXIT_CODE
@@ -342,6 +344,7 @@ exit $TEST_EXIT_CODE
         detach=True,
         user=USERNAME,
         network_mode=None if network_enabled else 'none',
+        oom_score_adj=oom_score_adj,
     )
     if container.status not in ('running', 'created') :
         _logger.error('Container %s started but status is not running or created:  %s', container_name, container.status)
@@ -422,6 +425,16 @@ def docker_run_time(container_name, build_dir):
     return end - start
 
 
+def docker_memory_peak(container_name, build_dir):
+    """Return the peak memory usage of the container in bytes, if the container wrote it on exit"""
+    container_name = sanitize_container_name(container_name)
+    try:
+        with open(os.path.join(build_dir, 'signals', f'mempeak-{container_name}')) as f:
+            return int(f.read().strip())
+    except (FileNotFoundError, ValueError):
+        return None
+
+
 def docker_clear_state(container_name, build_dir):
     """Return True if container is still running"""
     container_name = sanitize_container_name(container_name)
@@ -431,6 +444,8 @@ def docker_clear_state(container_name, build_dir):
         os.remove(os.path.join(build_dir, 'signals/end-%s' % container_name))
     if os.path.exists(os.path.join(build_dir, 'signals/exist-%s' % container_name)):
         os.remove(os.path.join(build_dir, 'signals/exist-%s' % container_name))
+    if os.path.exists(os.path.join(build_dir, 'signals/mempeak-%s' % container_name)):
+        os.remove(os.path.join(build_dir, 'signals/mempeak-%s' % container_name))
 
 
 def docker_get_gateway_ip():

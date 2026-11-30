@@ -45,6 +45,15 @@
                                 </list>
                             </field>
                         </page>
+                        <page string="Resources">
+                            <group>
+                                <field name="workload_category_ids" widget="many2many_tags"/>
+                                <field name="cpu_allocatable"/>
+                                <field name="cpu_overcommit"/>
+                                <field name="mem_allocatable"/>
+                                <field name="mem_min_available"/>
+                            </group>
+                        </page>
                         <page string="System">
                             <group>
                                 <field name="cpu_count" readonly="1"/>

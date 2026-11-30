@@ -68,6 +68,12 @@ class Host(models.Model):
     disk_used = fields.Integer('Disk Used (GiB)', help="Runbot Partition Used Space", default=0)
     disk_usage = fields.Char('Disk Usage', compute='_compute_disk_usage')
 
+    workload_category_ids = fields.Many2many('runbot.workload.category', string='Accepted workloads', help='Empty means builds only', tracking=True)
+    cpu_allocatable = fields.Float('Allocatable CPUs', help='CPUs available for containers, 0 disables CPU based placement', tracking=True)
+    cpu_overcommit = fields.Float('CPU overcommit ratio', default=1.0, tracking=True)
+    mem_allocatable = fields.Float('Allocatable memory (GiB)', help='Memory available for containers, 0 disables memory based placement', tracking=True)
+    mem_min_available = fields.Float('Minimum available memory (GiB)', help='Stop the least recently active service when the host available memory goes below this value, 0 to disable', tracking=True)
+
     def _compute_nb(self):
         # Array of tuple (host, state, count)
         groups = self.env['runbot.build']._read_group(
@@ -108,7 +114,7 @@ class Host(models.Model):
         return super().create(vals_list)
 
     def _bootstrap(self):
-        for dir in ['build', 'nginx', 'repo', 'sources', 'src', 'docker']:
+        for dir in ['build', 'nginx', 'repo', 'sources', 'src', 'docker', 'devcontainer']:
             os.makedirs(self.env['runbot.runbot']._path(dir), exist_ok=True)
 
     def _get_docker_registry_url(self):
@@ -206,6 +212,59 @@ class Host(models.Model):
     @api.model
     def _get_current_name(self):
         return config.get('forced_host_name') or fqdn()
+
+    def _accepts(self, category_code):
+        self.ensure_one()
+        if not self.workload_category_ids:
+            return category_code == 'build'
+        return category_code in self.workload_category_ids.mapped('code')
+
+    def _get_resource_usage(self, include_pending=True):
+        """Return the reserved resources per host name.
+        Testing builds reserve cpu_request and mem_max, running builds and dev containers reserve their requests.
+        """
+        usage = {host.name: {'builds': 0, 'cpu': 0.0, 'mem': 0.0} for host in self}
+        build_states = ('testing', 'pending') if include_pending else ('testing',)
+        groups = self.env['runbot.build']._read_group(
+            [('host', 'in', self.mapped('name')), ('local_state', 'in', build_states + ('running',))],
+            ['host', 'local_state'],
+            ['id:count', 'cpu_request:sum', 'mem_request:sum', 'mem_max:sum'],
+        )
+        for host_name, state, count, cpu_request, mem_request, mem_max in groups:
+            host_usage = usage[host_name]
+            if state == 'running':
+                host_usage['mem'] += mem_request or 0
+            else:
+                host_usage['builds'] += count
+                host_usage['cpu'] += cpu_request or 0
+                host_usage['mem'] += mem_max or 0
+        container_states = ('pending', 'running') if include_pending else ('running',)
+        groups = self.env['runbot.dev.container']._read_group(
+            [('host', 'in', self.mapped('name')), ('state', 'in', container_states)],
+            ['host'],
+            ['cpu_request:sum', 'mem_request:sum'],
+        )
+        for host_name, cpu_request, mem_request in groups:
+            usage[host_name]['cpu'] += cpu_request or 0
+            usage[host_name]['mem'] += mem_request or 0
+        return usage
+
+    def _fits(self, usage, cpu, mem, nb_slots=None):
+        """Check if a workload reserving cpu and mem fits on this host given its current usage.
+        nb_slots is given for testing builds: the maximum number of testing builds on the host.
+        A build bigger than the host capacity only fits on a host without testing builds.
+        """
+        self.ensure_one()
+        if nb_slots is not None:
+            if usage['builds'] >= nb_slots:
+                return False
+            if usage['builds'] == 0:
+                return True
+        if self.cpu_allocatable and cpu and usage['cpu'] + cpu > self.cpu_allocatable * (self.cpu_overcommit or 1):
+            return False
+        if self.mem_allocatable and mem and usage['mem'] + mem > self.mem_allocatable:
+            return False
+        return True
 
     def _get_running_max(self):
         icp = self.env['ir.config_parameter']

@@ -37,7 +37,7 @@ from ..common import (
     transactioncache,
     DEFAULT_MAX_FILE_SIZE,
 )
-from ..container import Command, docker_pull, docker_run, docker_run_time, docker_state, docker_stop
+from ..container import Command, docker_memory_peak, docker_pull, docker_run, docker_run_time, docker_state, docker_stop
 from ..fields import JsonDictField
 
 _logger = logging.getLogger(__name__)
@@ -289,6 +289,7 @@ class BuildResult(models.Model):
     # nigktly?
 
     _name = 'runbot.build'
+    _inherit = ['runbot.workload.resources']
     _description = "Build"
 
     _parent_store = True
@@ -402,6 +403,8 @@ class BuildResult(models.Model):
     build_error_link_ids = fields.One2many('runbot.build.error.link', 'build_id')
     build_error_ids = fields.Many2many('runbot.build.error', compute='_compute_build_error_ids', string='Errors')
     gc_running_date = fields.Date('GC Running Date', help='Running build cannot be killed before this date', index='btree_not_null')
+    service_stop_date = fields.Datetime('Service stop date', help='Last time the build stopped running', index='btree_not_null')
+    archive_path = fields.Char('Archive', help='Archive of the build dir, used to wake up the build on another host')
     create_date = fields.Datetime('Creation date', index=True)
     log_counter = fields.Integer('Log Lines counter', default=100)
 
@@ -596,6 +599,9 @@ class BuildResult(models.Model):
         for vals in vals_list:
             if vals.get('parent_id') and 'used_in_base' not in vals:
                 vals['used_in_base'] = self.browse(vals['parent_id']).used_in_base
+            if vals.get('params_id'):
+                for field_name, value in self._get_resource_values(self.env['runbot.build.params'].browse(vals['params_id'])).items():
+                    vals.setdefault(field_name, value)
         records = super().create(vals_list)
         parents = records.parent_id
         # it doesn't make sense to create a build in another state than pending, and ok result,
@@ -604,6 +610,23 @@ class BuildResult(models.Model):
         if parents:
             parents._update_globals()
         return records
+
+    @api.model
+    def _get_resource_values(self, params):
+        """Resources reserved by a build, from its config data, its config or the global defaults"""
+        icp = self.env['ir.config_parameter'].sudo()
+        config_data = params.config_data
+        config = params.config_id
+        defaults = {
+            'cpu_request': icp.get_param('runbot.default_cpu_request', 0),
+            'cpu_max': 0,  # fallback on the step / global container_cpus
+            'mem_request': icp.get_param('runbot.default_mem_request', 0),
+            'mem_max': float(icp.get_param('runbot.runbot_containers_memory', 0)) * float(config_data.get('memory_limit_factor', 1)),
+        }
+        return {
+            field_name: float(config_data.get(field_name) or config[field_name] or default or 0)
+            for field_name, default in defaults.items()
+        }
 
     def _mark_used_in_base(self):
         builds = self.filtered(lambda build: not build.used_in_base)
@@ -617,9 +640,11 @@ class BuildResult(models.Model):
 
     def write(self, values):
         # some validation to ensure db consistency
+        stopped_services = self.browse()
         if 'local_state' in values:
             if values['local_state'] == 'done':
                 self.filtered(lambda b: b.local_state != 'done').commit_export_ids.unlink()
+                stopped_services = self.filtered(lambda b: b.local_state == 'running')
 
         local_result = values.get('local_result')
         for build in self:
@@ -636,6 +661,8 @@ class BuildResult(models.Model):
             init_local_states = self.mapped('local_state')
 
         res = super(BuildResult, self).write(values)
+        if stopped_services:
+            super(BuildResult, stopped_services).write({'service_stop_date': fields.Datetime.now()})
         if 'local_state' in values or 'local_result' in values:
             self._update_globals()
 
@@ -997,6 +1024,7 @@ class BuildResult(models.Model):
         host_name = self.env['runbot.host']._get_current_name()
         ids = self.search([('local_state', 'not in', ['pending', 'done']), ('host', '=', host_name)])
         ports = set(i['port'] for i in ids.read(['port']))
+        ports |= set(self.env['runbot.dev.container'].search([('host', '=', host_name), ('state', 'in', ('pending', 'running'))]).mapped('port'))
 
         # starting port
         icp = self.env['ir.config_parameter']
@@ -1050,6 +1078,13 @@ class BuildResult(models.Model):
             return
 
         if build.requested_action == 'wake_up':
+            if build.local_state == 'done' and build._has_archive() and not os.path.exists(build._path('postgres')):
+                try:
+                    build._log('wake_up', f'Restoring build dir from {build.archive_path}')
+                    self.env['runbot.runbot']._restore_folder(build.archive_path, build._path())
+                except Exception:
+                    _logger.exception('Failed to restore build %s', build.dest)
+                    build._log('wake_up', 'Failed to restore the build dir from its archive', level='ERROR')
             if build.local_state != 'done':
                 build.requested_action = False
                 build._log('wake_up', 'Impossible to wake-up, build is not done', log_type='markdown')
@@ -1126,6 +1161,8 @@ class BuildResult(models.Model):
                     docker_duration = time.time() - dt2time(build.docker_start)
                 build.docker_time += int(docker_duration)
                 job_values['docker_time'] = min(int(docker_duration * 1000), 2**31 - 1)  # int4 column
+                if memory_peak := docker_memory_peak(build._get_docker_name(), build._path()):
+                    job_values['memory_peak'] = memory_peak // 1024 ** 2
             build.job_end = now()
             build.docker_start = False
             result_start = time.monotonic()
@@ -1263,6 +1300,10 @@ class BuildResult(models.Model):
         # network is disabled by default, can be enabled via kwargs['network_enabled'] (run, restore) or config_data['network_enabled'] (external, nightly,...)
         kwargs['network_enabled'] = kwargs.get('network_enabled') or self.params_id.config_data.get('network_enabled') or self.params_id.trigger_id.network_enabled or False
 
+        if self.mem_max and 'memory' not in kwargs:
+            kwargs['memory'] = int(self.mem_max * 1024 ** 3)
+        if 'oom_score_adj' not in kwargs and kwargs.get('exposed_ports'):
+            kwargs['oom_score_adj'] = 500  # running builds are killed before testing builds on OOM
         containers_memory_limit = self.env['ir.config_parameter'].sudo().get_param('runbot.runbot_containers_memory', 0)
         if containers_memory_limit and 'memory' not in kwargs:
             memory_limit_factor = float(self.params_id.config_data.get('memory_limit_factor', 1))
@@ -1516,6 +1557,12 @@ class BuildResult(models.Model):
             self._log('wake_up', 'Waking up child builds is for advanced users only')
         else:
             self.requested_action = 'wake_up'
+            if self._has_archive() and (not self.host_id.active or not self.host_id._accepts('build')):
+                self._log('wake_up', 'Host not available anymore, the build will be restored on another host')
+                self.host = False  # the assigner will choose a new host
+
+    def _has_archive(self):
+        return bool(self.archive_path) and os.path.isfile(self.archive_path)
 
     def _get_server_commit(self):
         """

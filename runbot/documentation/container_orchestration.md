@@ -1,6 +1,6 @@
 # Container orchestration: resources, lifecycle and dev containers
 
-Design summary and roadmap. Status: draft, nothing implemented yet.
+Design summary and roadmap. Status: draft, a first prototype is described at the end.
 
 ## Goals
 
@@ -130,7 +130,8 @@ running ──idle / pressure──▶ stopped ──idle / disk pressure──�
 - A container must be rebuildable from **image + declared persisted data**.
 - Running build: DB dump + filestore (current zip format). Sources come back from the commits.
 - Dev container: DB dump, filestore, workspace (including uncommitted changes), home (shell history,
-  agent session). Simplest contract: everything under `/data/persist/` is saved.
+  agent session). Simplest contract: everything under `/data/build/` (the container folder on the host) is
+  saved, as for builds.
 - Never persisted: injected secrets (API keys, git credentials), re-injected on resume.
 - Archive only deletes the local copy once the upload is verified; a failed archive leaves the service
   stopped.
@@ -246,3 +247,35 @@ with an agent, leaves, and resumes it later (possibly on another host) with the 
 - CPU overcommit ratio and memory reserve per host.
 - Should running builds get a fixed `mem_request` or one measured per config?
 - Dev containers and CI on the same hosts, or always separate pools?
+
+## Prototype
+
+First experiment, no access control on dev containers (admin only) and no change to the container
+driver robustness (same signal files, same `docker run` path).
+
+- Resources: `runbot.workload.resources` mixin (`cpu_request`, `cpu_max`, `mem_request`, `mem_max`) on
+  builds, build configs and dev containers. Build values are resolved at creation from `config_data`
+  (trigger config data included), the config, then `runbot.default_cpu_request`,
+  `runbot.default_mem_request` and the current global memory limit.
+- Hosts: `workload_category_ids` (empty = builds only), `cpu_allocatable`, `cpu_overcommit`,
+  `mem_allocatable`, `mem_min_available`. Zero values disable the matching check, so unconfigured hosts
+  behave as before (`nb_worker` slots are still enforced).
+- Placement: per build in priority order, on the host with the most free slots then memory. Testing
+  builds reserve `cpu_request` + `mem_max`, running builds `mem_request`, dev containers their requests.
+  A build bigger than any host only fits on a host without testing builds.
+- Limits: `mem_max` and `cpu_max` applied to the containers (step `container_cpus` still wins),
+  `oom_score_adj=500` for running builds and dev containers.
+- Measurements: containers write their cgroup `memory.peak` on exit, stored on the job (`memory_peak`).
+- Lifecycle: nginx writes one activity log per service (`nginx/activity/<name>.log`, mtime = last
+  request). Workload categories hold `stop_after` / `archive_after`. Idle running builds are stopped,
+  stopped ones archived (`runbot.archive_path`, must be shared between hosts) one per scheduler turn.
+  Waking up a build whose dir was cleaned restores it from its archive, on another host if the original
+  one is gone. The memory watchdog stops the least recently active service.
+- Wake on request: requests to a non running build or dev container are redirected by the host nginx to
+  `/runbot/wake_up/<service>`, which wakes it up and redirects once it runs.
+- Dev containers (`runbot.dev.container`): image from a dockerfile, a command, resources, a category;
+  states pending → running → stopped → archived, served on `dev-<id>.<host>` (service on port 8069 in the
+  container), restored from the archive on any host accepting the category.
+
+Not done: `delete_after`, CPU based idle detection, large build reservation, extraction of the
+orchestration layer, authentication and privacy of dev containers.

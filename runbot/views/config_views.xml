@@ -22,6 +22,10 @@
                         <field name="protected"/>
                         <field name="group" groups="base.group_no_one"/>
                         <field name="dynamic_config_file_path"/>
+                        <field name="cpu_request"/>
+                        <field name="cpu_max"/>
+                        <field name="mem_request"/>
+                        <field name="mem_max"/>
                         <field name="default_dynamic_config" widget="ace" options="{'mode': 'json'}"/>
                         <field name="dynamic_config_extension" widget="ace" options="{'mode': 'json'}"/>
                     </group>

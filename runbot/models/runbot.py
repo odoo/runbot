@@ -6,10 +6,12 @@ import shutil
 import signal
 import subprocess
 import time
+from collections import defaultdict
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import docker
+import psutil
 from requests.exceptions import HTTPError
 
 from odoo import fields, models
@@ -74,6 +76,14 @@ class Runbot(models.AbstractModel):
             self._commit()
         self._gc_running(host)
         self._commit()
+        self._gc_memory_pressure(host)
+        self._commit()
+        for container in self.env['runbot.dev.container'].search([('host', '=', host.name), ('state', 'in', ('pending', 'running', 'stopped'))]):
+            if container._schedule():
+                processed += 1
+            self._commit()
+        self._archive_stopped_builds(host)
+        self._commit()
         self._reload_nginx()
         self._commit()
         return processed
@@ -93,45 +103,70 @@ class Runbot(models.AbstractModel):
         _logger.info('Assigning pending builds to hosts')
         priority_builds, normal_builds, scheduled_builds, __ = self._get_build_to_assign()
 
-        builders = self.env['runbot.host'].search([('nb_worker', '>', 0), ('is_builder', '=', True), ('assigned_only', '=', False)])
-
-        groups = self.env['runbot.build']._read_group(
-            [('host', 'in', builders.mapped('name')), ('local_state', 'in', ('testing', 'pending'))],
-            ['host'],
-            ['id:count'],
-        )
-        reserved_slots_by_host = dict(groups)
-        nb_workers_by_host = {host.name: host.nb_worker for host in builders}
-
-        def _available_slots(host_name, nb_workers, slots_modifier):
-            return ((nb_workers + slots_modifier) or nb_workers) - reserved_slots_by_host.get(host_name, 0)
-
+        hosts = self.env['runbot.host'].search([('is_builder', '=', True), ('assigned_only', '=', False)])
+        builders = hosts.filtered(lambda host: host.nb_worker > 0 and host._accepts('build'))
+        usage_by_host = hosts._get_resource_usage()
         self._commit()  # avoid to lock builds for too long in case one of them is modified during the assignment process
-        for builds, slots_modifier in [(priority_builds, 1), (normal_builds, 0), (scheduled_builds, -1)]:
-            offset = 0
-            available_slot_by_host = {host_name: _available_slots(host_name, nb_workers, slots_modifier) for host_name, nb_workers in nb_workers_by_host.items()}
-            ordered_hosts = sorted(
-                available_slot_by_host.items(),
-                key=lambda item: item[1],
-                reverse=True,
-            )
-            for host_name, available_slots in ordered_hosts:
-                if len(builds) <= offset:
-                    break
-                if available_slots <= 0:
-                    break  # since we ordered the hosts by available slots, if the first one has no available slots, the others won't have any either
-                builds_to_assign = self.env['runbot.build'].browse(builds[offset:offset + available_slots].ids)
-                offset += len(builds_to_assign)
-                _logger.info('Assigning builds %s to host %s', builds_to_assign.ids, host_name)
-                builds_to_assign.invalidate_recordset()  # should be done by _commit() but lets be safe and explicit
-                builds_to_assign.fetch(['host', 'local_state'])
-                for build in builds_to_assign:  # rebrowse to only prefetch the concerned builds
-                    if not build.host and build.local_state == 'pending':  # since we committedthe loop, we need to ensure the build is still unassigned
-                        build.host = host_name
-                        reserved_slots_by_host[host_name] = reserved_slots_by_host.get(host_name, 0) + 1
+
+        def assign(model, assignments, values_for_host):
+            for host_name, ids in assignments.items():
+                records = self.env[model].browse(ids)
+                _logger.info('Assigning %s %s to host %s', model, records.ids, host_name)
+                records.invalidate_recordset()  # should be done by _commit() but lets be safe and explicit
+                for record in records:  # rebrowse to only prefetch the concerned records
+                    values = values_for_host(record, host_name)
+                    if values:
+                        record.write(values)
                     else:
-                        _logger.warning('Build %s was already assigned to host %s or is not pending anymore, skipping assignment', build.id, build.host)
+                        _logger.warning('%s %s was already assigned or is not pending anymore, skipping assignment', model, record.id)
                 self._commit()
+
+        def best_host(candidates, slots_modifier=None):
+            def free(host):
+                usage = usage_by_host[host.name]
+                free_slots = ((host.nb_worker + slots_modifier) or host.nb_worker) - usage['builds'] if slots_modifier is not None else 0
+                return (free_slots, host.mem_allocatable - usage['mem'], host.cpu_allocatable - usage['cpu'])
+            return max(candidates, key=free)
+
+        for builds, slots_modifier in [(priority_builds, 1), (normal_builds, 0), (scheduled_builds, -1)]:
+            assignments = defaultdict(list)
+            nb_slots = {host.name: (host.nb_worker + slots_modifier) or host.nb_worker for host in builders}
+            for build in builds:
+                if not any(usage_by_host[host.name]['builds'] < nb_slots[host.name] for host in builders):
+                    break  # no slot left anywhere for this tier
+                candidates = [host for host in builders if host._fits(usage_by_host[host.name], build.cpu_request, build.mem_max, nb_slots[host.name])]
+                if not candidates:
+                    continue  # doesn't fit anywhere for now, smaller builds may
+                host = best_host(candidates, slots_modifier)
+                usage = usage_by_host[host.name]
+                usage['builds'] += 1
+                usage['cpu'] += build.cpu_request
+                usage['mem'] += build.mem_max
+                assignments[host.name].append(build.id)
+            assign('runbot.build', assignments, lambda build, host_name: {'host': host_name} if not build.host and build.local_state == 'pending' else None)
+
+        # archived running builds to wake up on another host
+        wake_up_builds = self.env['runbot.build'].search([('requested_action', '=', 'wake_up'), ('host', '=', False), ('local_state', '=', 'done')])
+        assignments = defaultdict(list)
+        for build in wake_up_builds:
+            candidates = [host for host in builders if host._fits(usage_by_host[host.name], 0, build.mem_request)]
+            if candidates:
+                host = best_host(candidates)
+                usage_by_host[host.name]['mem'] += build.mem_request
+                assignments[host.name].append(build.id)
+        assign('runbot.build', assignments, lambda build, host_name: {'host': host_name} if not build.host and build.requested_action == 'wake_up' else None)
+
+        # dev containers
+        containers = self.env['runbot.dev.container'].search([('state', '=', 'pending'), ('host', '=', False)], order='id')
+        assignments = defaultdict(list)
+        for container in containers:
+            candidates = [host for host in hosts if host._accepts(container.category_id.code) and host._fits(usage_by_host[host.name], container.cpu_request, container.mem_request)]
+            if candidates:
+                host = best_host(candidates)
+                usage_by_host[host.name]['cpu'] += container.cpu_request
+                usage_by_host[host.name]['mem'] += container.mem_request
+                assignments[host.name].append(container.id)
+        assign('runbot.dev.container', assignments, lambda container, host_name: {'host': host_name} if not container.host and container.state == 'pending' else None)
 
     def _get_builds_to_init(self, host):
         domain_host = host._get_build_domain()
@@ -142,7 +177,19 @@ class Runbot(models.AbstractModel):
             build_to_init |= self.env['runbot.build'].search(domain_host + [('local_state', '=', 'pending')], limit=available_slots)
         if available_slots + 1 > 0:
             build_to_init |= self.env['runbot.build'].search(domain_host + [('local_state', '=', 'pending'), ('build_type', '=', 'priority')], limit=1)
-        return build_to_init
+        if not build_to_init or not (host.cpu_allocatable or host.mem_allocatable):
+            return build_to_init
+        # builds can be assigned by other ways than the assigner (keep_host, assigned_only hosts), check resources again
+        usage = host._get_resource_usage(include_pending=False)[host.name]
+        fitting_builds = self.env['runbot.build']
+        for build in build_to_init:
+            nb_slots = host.nb_worker + (1 if build.build_type == 'priority' else 0)
+            if host._fits(usage, build.cpu_request, build.mem_max, nb_slots):
+                usage['builds'] += 1
+                usage['cpu'] += build.cpu_request
+                usage['mem'] += build.mem_max
+                fitting_builds |= build
+        return fitting_builds
 
     def _gc_running(self, host):
         running_max = host._get_running_max()
@@ -157,6 +204,97 @@ class Runbot(models.AbstractModel):
         build_ids = host._get_builds([('local_state', '=', 'running'), ('id', 'not in', cannot_be_killed_ids)], order='job_start desc').ids
         for build in Build.browse(build_ids)[running_max:]:
             build._kill(None)
+        stop_after = self.env['runbot.workload.category']._get('build').stop_after
+        if stop_after:
+            limit = fields.Datetime.now() - timedelta(minutes=stop_after)
+            for build in Build.browse(build_ids)[:running_max]:
+                last_activity = self._last_http_activity(build.dest, build.job_start)
+                if build.local_state == 'running' and last_activity and last_activity < limit:
+                    build._log('_gc_running', f'Stopped after {stop_after} minutes without activity')
+                    build._kill(None)
+
+    def _gc_memory_pressure(self, host):
+        """Stop the least recently active service if the host is low on memory"""
+        if not host.mem_min_available:
+            return
+        available = psutil.virtual_memory().available / 1024 ** 3
+        if available >= host.mem_min_available:
+            return
+        candidates = []
+        running_builds = host._get_builds([('local_state', '=', 'running'), '|', ('gc_running_date', '=', False), ('gc_running_date', '<=', fields.Date.today())])
+        for build in running_builds:
+            candidates.append((self._last_http_activity(build.dest, build.job_start) or datetime.min, build))
+        for container in self.env['runbot.dev.container'].search([('host', '=', host.name), ('state', '=', 'running')]):
+            candidates.append((self._last_http_activity(container.container_name, container.start_date) or datetime.min, container))
+        if not candidates:
+            _logger.warning('Host is low on memory (%.1f GiB available) but no service can be stopped', available)
+            return
+        __, service = min(candidates, key=lambda candidate: candidate[0])
+        _logger.warning('Host is low on memory (%.1f GiB available), stopping %s', available, service.display_name)
+        if service._name == 'runbot.build':
+            service._log('_gc_memory_pressure', f'Stopped because the host is low on memory ({available:.1f} GiB available)')
+            service._kill(None)
+        else:
+            docker_stop(service.container_name, service._path())
+            service._set_stopped()
+
+    def _archive_stopped_builds(self, host):
+        """Archive one stopped running build per call, so that it can be restored later, possibly on another host"""
+        archive_after = self.env['runbot.workload.category']._get('build').archive_after
+        if not archive_after or not self._archive_root():
+            return
+        build = host._get_builds([
+            ('local_state', '=', 'done'),
+            ('service_stop_date', '<', fields.Datetime.now() - timedelta(hours=archive_after)),
+            ('archive_path', '=', False),
+        ], order='service_stop_date')[:1]
+        if not build:
+            return
+        if not os.path.exists(build._path('postgres')):
+            build.archive_path = 'none'  # nothing worth archiving (cleaned or no database)
+            return
+        try:
+            build.archive_path = self._archive_folder(build._path(), build.dest)
+            build._log('_archive', f'Build archived in {build.archive_path}')
+        except Exception:
+            _logger.exception('Failed to archive build %s', build.dest)
+            build.archive_path = 'failed'
+
+    def _last_http_activity(self, name, default=None):
+        """Last request routed by nginx to the service `name`, or default if more recent"""
+        try:
+            timestamp = os.path.getmtime(self._path('nginx', 'activity', f'{name}.log'))
+            last_activity = datetime.fromtimestamp(timestamp, timezone.utc).replace(tzinfo=None)
+        except FileNotFoundError:
+            last_activity = None
+        candidates = [date for date in (last_activity, default) if date]
+        return max(candidates) if candidates else None
+
+    def _archive_root(self):
+        return self.env['ir.config_parameter'].sudo().get_param('runbot.archive_path', '')
+
+    def _archive_folder(self, folder, name):
+        """Archive folder in the archive path, returns the archive path or False if archiving is not configured"""
+        root = self._archive_root()
+        if not root:
+            return False
+        os.makedirs(root, exist_ok=True)
+        use_zstd = bool(shutil.which('zstd'))
+        target = os.path.join(root, f'{name}.tar.{"zst" if use_zstd else "gz"}')
+        tmp_target = f'{target}.tmp'
+        subprocess.run(['tar', '--zstd' if use_zstd else '--gzip', '-cf', tmp_target, '-C', os.path.dirname(folder), os.path.basename(folder)], check=True)
+        os.replace(tmp_target, target)  # only expose complete archives
+        return target
+
+    def _restore_folder(self, archive, folder):
+        """Replace folder by the content of an archive created by _archive_folder"""
+        tmp_folder = f'{folder}.restore'
+        shutil.rmtree(tmp_folder, ignore_errors=True)
+        os.makedirs(tmp_folder)
+        subprocess.run(['tar', '-xf', archive, '-C', tmp_folder], check=True)
+        shutil.rmtree(folder, ignore_errors=True)
+        os.replace(os.path.join(tmp_folder, os.path.basename(folder)), folder)
+        shutil.rmtree(tmp_folder, ignore_errors=True)
 
     def _gc_testing(self, host):
         """garbage collect builds that could be killed"""
@@ -208,6 +346,8 @@ class Runbot(models.AbstractModel):
         settings['host_name'] = self.env['runbot.host']._get_current_name()
 
         settings['builds'] = env['runbot.build'].search([('local_state', '=', 'running'), ('host', '=', host_name)])
+        settings['dev_containers'] = env['runbot.dev.container'].search([('state', '=', 'running'), ('host', '=', host_name)])
+        os.makedirs(os.path.join(nginx_dir, 'activity'), exist_ok=True)
 
         nginx_config = env['ir.ui.view']._render_template("runbot.nginx_config", settings)
         os.makedirs(nginx_dir, exist_ok=True)

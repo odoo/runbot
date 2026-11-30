@@ -17,6 +17,7 @@ log_format full '$remote_addr - $remote_user [$time_local] '
                 '"$request" $status $body_bytes_sent '
                 '"$http_referer" "$http_user_agent" $request_time';
 access_log <t t-out="nginx_dir"/>/access.log full;
+log_format activity '$msec';
 error_log <t t-out="nginx_dir"/>/error.log;
 client_body_temp_path <t t-out="nginx_dir"/>;
 fastcgi_temp_path <t t-out="nginx_dir"/>;
@@ -95,6 +96,7 @@ server {
 server {
     listen 8080;
     server_name ~^<t t-out="re_escape(build.dest)"/>(-[a-z0-9_-]+)?\.<t t-out="re_escape(build.host)"/>$;
+    access_log <t t-out="nginx_dir"/>/activity/<t t-out="build.dest"/>.log activity;
     <t id="build_anchor"/>
     location / {
       proxy_pass_header "X-Accel-Buffering";
@@ -114,6 +116,28 @@ server {
     }
 }
 </t>
+
+<t t-foreach="dev_containers" t-as="container">
+server {
+    listen 8080;
+    server_name ~^<t t-out="re_escape(container.container_name)"/>\.<t t-out="re_escape(container.host)"/>$;
+    access_log <t t-out="nginx_dir"/>/activity/<t t-out="container.container_name"/>.log activity;
+    location / {
+      proxy_pass http://127.0.0.1:<t t-out="container.port"/>;
+      proxy_http_version 1.1;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection "Upgrade";
+      proxy_read_timeout 1d;
+    }
+}
+</t>
+
+server {
+    listen 8080;
+    server_name ~^((\d\d\d\d\d+-|dev-\d+)[^.]*)\.<t t-out="re_escape(host_name)"/>$;
+    # build or dev container not running on this host: ask runbot to wake it up
+    location / { return 307 <t t-out="base_url"/>/runbot/wake_up/$1; }
+}
 server {
     listen 8080;
     server_name ~.+\.<t t-out="re_escape(host_name)"/>$;

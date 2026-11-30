@@ -27,6 +27,7 @@ class BuildJob(models.Model):
     git_time = fields.Integer('Git time', help='All git operations')
     docker_pull_time = fields.Integer('Docker pull time')
     docker_time = fields.Integer('Docker time')
+    memory_peak = fields.Integer('Memory peak (MiB)', help='Peak memory usage of the container')
     result_time = fields.Integer('Result time', help='Results and statistics')
 
     @contextmanager
@@ -70,4 +71,6 @@ class BuildJob(models.Model):
                 for index, (sub_label, sub_value) in enumerate(sub_times):
                     prefix = '└─' if index == len(sub_times) - 1 else '├─'
                     lines.append(f'{prefix} {sub_label}: {sub_value / 1000:.2f}s')
+        if self.memory_peak:
+            lines.append(f'memory peak: {self.memory_peak} MiB')
         return '\n'.join(lines)

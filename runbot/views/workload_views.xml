@@ -1,0 +1,85 @@
+<odoo>
+    <record id="workload_category_list" model="ir.ui.view">
+        <field name="name">runbot.workload.category.list</field>
+        <field name="model">runbot.workload.category</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="name"/>
+                <field name="code"/>
+                <field name="stop_after"/>
+                <field name="archive_after"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_workload_category" model="ir.actions.act_window">
+        <field name="name">Workload categories</field>
+        <field name="res_model">runbot.workload.category</field>
+        <field name="view_mode">list</field>
+    </record>
+
+    <record id="dev_container_form" model="ir.ui.view">
+        <field name="name">runbot.dev.container.form</field>
+        <field name="model">runbot.dev.container</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_start" type="object" string="Start" class="btn-primary" invisible="state not in ('stopped', 'archived')"/>
+                    <button name="action_stop" type="object" string="Stop" invisible="state != 'running'"/>
+                    <button name="action_archive" type="object" string="Archive" invisible="state not in ('running', 'stopped')"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="user_id"/>
+                            <field name="dockerfile_id"/>
+                            <field name="command"/>
+                            <field name="category_id"/>
+                            <field name="url" widget="url"/>
+                        </group>
+                        <group string="Resources">
+                            <field name="cpu_request"/>
+                            <field name="cpu_max"/>
+                            <field name="mem_request"/>
+                            <field name="mem_max"/>
+                        </group>
+                        <group string="Runtime">
+                            <field name="container_name"/>
+                            <field name="host"/>
+                            <field name="port"/>
+                            <field name="requested_action"/>
+                            <field name="start_date"/>
+                            <field name="stop_date"/>
+                            <field name="archive_path"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="dev_container_list" model="ir.ui.view">
+        <field name="name">runbot.dev.container.list</field>
+        <field name="model">runbot.dev.container</field>
+        <field name="arch" type="xml">
+            <list decoration-success="state == 'running'" decoration-muted="state == 'archived'">
+                <field name="name"/>
+                <field name="user_id"/>
+                <field name="dockerfile_id"/>
+                <field name="state"/>
+                <field name="host"/>
+                <field name="url" widget="url"/>
+                <field name="cpu_request" optional="hide"/>
+                <field name="mem_request" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_dev_container" model="ir.actions.act_window">
+        <field name="name">Dev containers</field>
+        <field name="res_model">runbot.dev.container</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

@@ -88,6 +88,12 @@
                         <field name="used_in_base"/>
                         <field name="build_url" widget="url" readonly="1"/>
                         <field name="gc_running_date" placeholder="Keep running until this date"/>
+                        <field name="cpu_request" groups="base.group_no_one"/>
+                        <field name="cpu_max" groups="base.group_no_one"/>
+                        <field name="mem_request" groups="base.group_no_one"/>
+                        <field name="mem_max" groups="base.group_no_one"/>
+                        <field name="service_stop_date" groups="base.group_no_one"/>
+                        <field name="archive_path" groups="base.group_no_one"/>
                         <field name="gc_date" readonly="1" options="{'numeric': true}"/>
                         <field name="gc_delay"/>
                         <field name="killable"/>

@@ -1,10 +1,12 @@
 import datetime
 import logging
+import re
 from collections import OrderedDict, defaultdict
 from itertools import pairwise
 from subprocess import CalledProcessError
 
 import werkzeug.utils
+from markupsafe import Markup
 from dateutil.relativedelta import relativedelta
 from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
@@ -280,6 +282,38 @@ class Runbot(Controller):
             build._wake_up()
 
         return str(build.id)
+
+    @route('/runbot/wake_up/<string:service>', type='http', auth='user', sitemap=False)
+    def wake_up_service(self, service, **kwargs):
+        """Landing page of requests to a build or dev container that is not running on the requested host"""
+        use_ssl = request.env['ir.config_parameter'].sudo().get_param('runbot.use_ssl', default=True)
+        scheme = 'https' if use_ssl else 'http'
+        if match := re.match(r'^dev-(\d+)', service):
+            container = request.env['runbot.dev.container'].browse(int(match[1])).exists()
+            if not container:
+                raise NotFound
+            name, state, host = container.name, container.state, container.host
+            if state in ('stopped', 'archived'):
+                container.action_start()
+            ready = state == 'running'
+        elif match := re.match(r'^(\d+)-', service):
+            build = request.env['runbot.build'].sudo().browse(int(match[1])).exists()
+            if not build:
+                raise NotFound
+            build.check_access('read')
+            name, state, host = build.dest, build.requested_action or build.local_state, build.host
+            if state == 'done':
+                build._wake_up()
+            ready = state == 'running'
+        else:
+            raise NotFound
+        # running services are only reachable once nginx is reloaded on their host, wait a bit before redirecting
+        url = f'{scheme}://{service}.{host}' if ready else f'/runbot/wake_up/{service}'
+        message = f'{name} is ready, redirecting' if ready else f'Waking up {name} ({state}), this page will refresh automatically'
+        return Response(
+            Markup('<html><head><meta http-equiv="refresh" content="%s;url=%s"/></head><body><p>%s</p></body></html>') % (3 if ready else 5, url, message),
+            content_type='text/html',
+        )
 
     @route([
         '/runbot/build/<int:build_id>',
