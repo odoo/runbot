@@ -32,6 +32,12 @@ class IrLogging(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        for log in vals_list:
+            for key, value in log.items():
+                # PostgreSQL rejects NUL characters in text values
+                if isinstance(value, str) and '\x00' in value:
+                    log[key] = value.replace('\x00', '\\0')
+
         logs_by_build_id = defaultdict(list)
         for log in vals_list:
             if 'build_id' in log:
