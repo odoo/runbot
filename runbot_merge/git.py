@@ -271,8 +271,7 @@ class Repo[T]:
         #
         # local-reference FETCH_HEAD is always a new ref (*)
         # up-to-date refs are only printed if `--verbose`
-        for m in re.finditer(r'^\* 0{40} ([0-9a-f]{40}) FETCH_HEAD$', r.stdout, flags=re.MULTILINE):
-            yield m[1]
+        return (m[1] for m in re.finditer(r'^\* 0{40} ([0-9a-f]{40}) FETCH_HEAD$', r.stdout, flags=re.MULTILINE))
 
     def fetchone(self, repo, branch: str) -> str:
         """Discovers, retrieves, and returns the oid of the current head of a

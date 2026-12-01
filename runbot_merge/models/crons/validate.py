@@ -68,7 +68,7 @@ class BatchValidate(models.Model):
                     head=oid,
                     repo=source.check(False),
                 )
-            source.check(True).fetch_heads(repo, *heads)
+            source.fetch_heads(repo, *heads)
 
         for pr in validations.batch_id.prs:
             try:

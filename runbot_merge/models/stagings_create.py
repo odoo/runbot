@@ -433,8 +433,7 @@ def check_conflicts(branch: Branch, staged: Batch, staging_state: StagingState) 
             info = staging_state[repo]
             git_repo = info.repo.stdout().with_config(text=True, check=False)
             try:
-                for _ in git_repo.fetch_heads(repo, *(pr.head for pr in prs)):
-                    pass
+                git_repo.fetch_heads(repo, *(pr.head for pr in prs))
             except CalledProcessError as e:
                 _logger.warning("Failed to fetch heads for conflict check on %s: %s", repo.name, e.stderr)
                 continue
