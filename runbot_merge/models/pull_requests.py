@@ -20,13 +20,15 @@ from collections.abc import Iterable, Iterator
 from enum import IntEnum
 from functools import reduce
 from operator import itemgetter
+from subprocess import CompletedProcess
+from typing import Any
 
 import psycopg2.errors
 import werkzeug
 import werkzeug.urls
 from markupsafe import Markup, escape
 
-from odoo import Command, api, fields, models, tools
+from odoo import Command, api, fields, models, tools, addons
 from odoo.addons.base.controllers.rpc import OdooMarshaller
 from odoo.exceptions import UserError, ValidationError
 from odoo.osv import expression
@@ -2322,6 +2324,59 @@ For your own safety I've ignored *everything in your entire comment*.
             p.repository.sequence,
             p.repository.id,
         ))
+
+    def _diff_head(self, r: git.Repo[CompletedProcess[bytes]]) -> str:
+        """Resolve the "reference" commit to diff against (not merge base),
+        either the last staging's heads for this PR's repo or the current target
+        head, ensures both the PR head and the reference head are available
+        locally, and returns the resolved head
+        """
+        # grab the latest staging on `target`
+        st = self.env['runbot_merge.stagings'] \
+            .with_context(active_test=False) \
+            .search([('target', '=', self.target.id)], order="staged_at desc", limit=1)
+        target_head = st.heads.filtered(lambda h: h.repository_id == self.repository).commit_id.sha
+        if target_head:
+            # make sure we have the heads of the PR and the last staging locally
+            presence = r.with_config(input=f"{self.head}\n{target_head}\n".encode()).cat_file(batch_check=True)
+            if missing := [
+                oid.decode()
+                for line in presence.stdout.splitlines(keepends=False)
+                if (oid := line.removesuffix(b" missing")) != line
+            ]:
+                r.fetch_heads(self.repository, *missing)
+            return target_head
+
+        # fallback: resolve head of target branch
+        return next(
+            h for h in r.fetch_heads(self.repository, f'refs/heads/{self.target.name}', self.head)
+            if h != self.head
+        )
+
+    def _paths(self) -> Iterator[tuple[str | None, str]]:
+        r = git.get_local(self.repository).stdout().check(True)
+        target_head = self._diff_head(r)
+
+        listing = r.diff_tree("--name-status", "-r", "-C", "-M", "--merge-base", target_head, self.head)
+        for line in listing.stdout.splitlines(keepends=False):
+            path: bytes
+            match line.split(b"\t"):
+                # A, M, D, T
+                case [_, path]:
+                    yield None, path.decode()
+                # R<sim>, C<sim>
+                case [_, old, new]:
+                    yield old.decode(), new.decode()
+
+    def _diff(self, *paths) -> str:
+        r = git.get_local(self.repository).stdout().check(True)
+        target_head = self._diff_head(r)
+
+        return r.text().diff_tree(
+            '--patch',
+            '--merge-base', target_head, self.head,
+            *paths,
+        ).stdout
 
 
 def required_statuses(staging):

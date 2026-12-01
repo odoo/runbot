@@ -1,7 +1,6 @@
+import ast
 import contextlib
 import datetime
-import hashlib
-import hmac
 import itertools
 import json
 import re
@@ -28,7 +27,6 @@ from utils import (
     pr_page,
     to_pr,
     part_of,
-    ensure_one,
     read_tracking_value,
     node,
     log_to_node,
@@ -101,24 +99,49 @@ def status_mode(request, env, project, repo, port, RepoType) -> Iterator[Literal
     ("%(target)s-%(stage)s", "master-staging"),
 ])
 def test_trivial_flow(env, repo, page, users, config, project, partners, status_mode, botname, staging_pattern, staging_branch):
+    m = env['ir.model'].search([('model', '=', 'runbot_merge.pull_requests')])
+    env['ir.model.fields'].create([{
+        'model_id': m.id,
+        'name': 'x_paths',
+        'ttype': 'char',
+        'store': False,
+        'compute': '''\
+for record in self:
+    # no json so use python literals
+    record['x_paths'] = str(list(record._paths()))
+'''
+    }, {
+        'model_id': m.id,
+        'name': 'x_diff',
+        'ttype': 'text',
+        'store': False,
+        'compute': '''
+for record in self:
+    record['x_diff'] = record._diff()
+'''
+    }])
+
     project.repo_ids.required_statuses = 'legal/cla,ci/runbot'
     project.staging_pattern = staging_pattern
     # create base branch
     with repo:
-        [m] = repo.make_commits(None, Commit("initial", tree={'a': 'some content'}), ref='heads/master')
+        [m] = repo.make_commits(None, Commit("initial", tree={
+            'a': 'some content\n',
+            'x': 'untouched\n',
+        }), ref='heads/master')
 
         # create PR with 2 commits
         _, c1 = repo.make_commits(
             m,
-            Commit('replace file contents', tree={'a': 'some other content'}),
-            Commit('add file', tree={'b': 'a second file'}),
+            Commit('replace file contents', tree={'a': 'some other content\n'}),
+            Commit('add file', tree={'b': 'a second file\n'}),
             ref='heads/other'
         )
         pr = repo.make_pr(title="gibberish", body="blahblah", target='master', head='other')
 
         [c2] = repo.make_commits(
             'other',
-            Commit('forgot a bit', tree={'whee': 'kjfdsh'}),
+            Commit('forgot a bit', tree={'whee': 'kjfdsh\n'}),
             ref='heads/other',
             make=False,
         )
@@ -127,6 +150,34 @@ def test_trivial_flow(env, repo, page, users, config, project, partners, status_
     assert pr_id.state == 'opened'
     env.run_crons()
     assert pr.comments == [(botname, seen(env, pr))]
+    assert ast.literal_eval(pr_id.x_paths) == [
+        (None, 'a'),
+        (None, 'b'),
+        (None, 'whee'),
+    ]
+    assert pr_id.x_diff == matches("""\
+diff --git a/a b/a
+index $$
+--- a/a
++++ b/a
+@@ -1 +1 @@
+-some content
++some other content
+diff --git a/b b/b
+new file mode 100644
+index $$
+--- /dev/null
++++ b/b
+@@ -0,0 +1 @@
++a second file
+diff --git a/whee b/whee
+new file mode 100644
+index $$
+--- /dev/null
++++ b/whee
+@@ -0,0 +1 @@
++kjfdsh
+""")
 
     pr_dashboard = pr_page(page, pr)
     s = pr_dashboard.cssselect('.alert-info > ul > li')
@@ -169,6 +220,11 @@ def test_trivial_flow(env, repo, page, users, config, project, partners, status_
         'repository': repo.name,
         'number': pr_id.number,
     }]
+    assert ast.literal_eval(pr_id.x_paths) == [
+        (None, 'a'),
+        (None, 'b'),
+        (None, 'whee'),
+    ]
 
     with repo:
         repo.post_status(staging_branch, 'success', 'ci/runbot', target_url='http://foo.com/pog')
@@ -201,9 +257,10 @@ def test_trivial_flow(env, repo, page, users, config, project, partners, status_
     # with default-rebase, only one parent is "known"
     assert master.parents[0] == m
     assert repo.read_tree(master) == {
-        'a': 'some other content',
-        'b': 'a second file',
-        'whee': 'kjfdsh',
+        'a': 'some other content\n',
+        'b': 'a second file\n',
+        'whee': 'kjfdsh\n',
+        'x': 'untouched\n',
     }
     assert master.message == "gibberish\n\nblahblah\n\ncloses {repo.name}#1"\
                              "\n\nSigned-off-by: {reviewer.formatted_email}"\
