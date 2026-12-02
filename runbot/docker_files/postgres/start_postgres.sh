@@ -36,7 +36,7 @@ if [ -n "${PGHOST:-}" ] && [ -n "${PGDATA:-}" ]; then
     TIMEOUT=30  # seconds
     echo "Waiting for PostgreSQL to be ready ..."
     SECONDS=0
-    until /usr/lib/postgresql/$PG_VERSION/bin/pg_isready -h $PGHOST > /dev/null 2>&1; do
+    until /usr/lib/postgresql/$PG_VERSION/bin/pg_isready -U postgres -h $PGHOST > /dev/null 2>&1; do
         if (( SECONDS >= TIMEOUT )); then
             echo "Timed out after ${TIMEOUT}s waiting for PostgreSQL" >&2
             exit 1
