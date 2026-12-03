@@ -112,19 +112,8 @@ class Batch(models.Model):
             for slot in batch.slot_ids:
                 slot.skipped = True
                 build = slot.build_id
-                if build.global_state in ('running', 'done'):
-                    continue
-                other_batches = build.params_id.slot_ids.filtered(lambda s: not s.skipped).mapped('batch_id')
-                if any(other_batches.bundle_id.mapped('is_base')):
-                    continue
-                testing_batches = other_batches.filtered(lambda b: b.state in ('preparing', 'ready'))
-                valid_batches = testing_batches.bundle_id.last_batch & testing_batches
-                if not valid_batches:
-                    if build.global_state == 'pending':
-                        build._skip('Newer build found')
-                    elif build.global_state in ('waiting', 'testing'):
-                        if not build.killable:
-                            build.killable = True
+                if build.global_state == 'pending' and build._is_obsolete():
+                    build._skip('Newer build found')
 
     def _process(self):
         processed = self.browse()
@@ -161,10 +150,7 @@ class Batch(models.Model):
         build = self.env['runbot.build'].search(domain, limit=1, order='id desc')
         link_type = 'matched'
         killed_states = ('skipped', 'killed')
-        if build and build.local_result not in killed_states and build.global_result not in killed_states:
-            if build.killable:
-                build.killable = False
-        else:
+        if not build or build.local_result in killed_states or build.global_result in killed_states:
             description = params.trigger_id.description if params.trigger_id.description else False
             link_type = 'created'
 

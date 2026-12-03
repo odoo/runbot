@@ -406,7 +406,7 @@ class BuildResult(models.Model):
     log_counter = fields.Integer('Log Lines counter', default=100)
 
     slot_ids = fields.One2many('runbot.batch.slot', 'build_id')
-    killable = fields.Boolean('Killable')
+    killable = fields.Boolean('Killable')  # TODO remove
 
     database_ids = fields.One2many('runbot.database', 'build_id')
     commit_export_ids = fields.One2many('runbot.commit.export', 'build_id')
@@ -1481,6 +1481,18 @@ class BuildResult(models.Model):
         build.job_end = now()
         if result:
             build.local_result = result
+
+    def _is_obsolete(self):
+        # a build from a skipped batch is obsolete if it is not used anymore by a base bundle
+        # or by the last batch of a bundle
+        self.ensure_one()
+        if self.parent_id or self.global_state in ('running', 'done') or not any(self.slot_ids.mapped('skipped')):
+            return False
+        other_batches = self.params_id.slot_ids.filtered(lambda s: not s.skipped).batch_id
+        if any(other_batches.bundle_id.mapped('is_base')):
+            return False
+        testing_batches = other_batches.filtered(lambda b: b.state in ('preparing', 'ready'))
+        return not (testing_batches.bundle_id.last_batch & testing_batches)
 
     def _ask_kill(self, message=None):
         self.ensure_one()

@@ -29,7 +29,7 @@ class TestLinkedBuildGc(RunbotCase):
         self.link = self.BuildLink.create({'parent_id': self.parent.id, 'child_id': self.child.id, 'link_type': 'created'})
         self.trigger_server.batch_dependent = True  # avoid linking of top_level parent as upgrade trigger is configured
 
-    def create_new_parent(self, batch=None, local_state='done', killable=False):
+    def create_new_parent(self, batch=None, local_state='done'):
         if not batch:
             batch = self.dev_bundle._force()
             batch.state = 'ready'
@@ -43,7 +43,6 @@ class TestLinkedBuildGc(RunbotCase):
         build = self.Build.create({
             'params_id': params.id,
             'local_state': local_state,
-            'killable': killable,
             'create_batch_id': batch.id,
         })
         self.env['runbot.batch.slot'].create({
@@ -56,40 +55,40 @@ class TestLinkedBuildGc(RunbotCase):
         return build
 
     def test_living_parent(self):
-        self.env['runbot.runbot']._gc_testing(self.host)
+        self.env['runbot.runbot']._gc_obsolete_builds()
         self.assertFalse(self.child.to_kill)
 
     def test_killable_parent(self):
-        self.parent.killable = True
-        self.env['runbot.runbot']._gc_testing(self.host)
+        self.parent.slot_ids.skipped = True
+        self.env['runbot.runbot']._gc_obsolete_builds()
         self.assertTrue(self.child.to_kill)
 
     def test_orphan_link(self):
         self.link.orphan_result = True
-        self.env['runbot.runbot']._gc_testing(self.host)
+        self.env['runbot.runbot']._gc_obsolete_builds()
         self.assertTrue(self.child.to_kill)
 
     def test_second_living_parent(self):
-        self.parent.killable = True
+        self.parent.slot_ids.skipped = True
         other_parent = self.create_new_parent()
         self.BuildLink.create({'parent_id': other_parent.id, 'child_id': self.child.id})
-        self.env['runbot.runbot']._gc_testing(self.host)
+        self.env['runbot.runbot']._gc_obsolete_builds()
         self.assertFalse(self.child.to_kill)
 
     def test_new_batch_window(self):
-        self.parent.killable = True
+        self.parent.slot_ids.skipped = True
         batch = self.dev_bundle._force()
         self.assertEqual(batch.state, 'preparing')
-        self.env['runbot.runbot']._gc_testing(self.host)
+        self.env['runbot.runbot']._gc_obsolete_builds()
         self.assertFalse(self.child.to_kill, 'a preparing batch may create a new parent')
 
         batch.state = 'ready'
         new_parent = self.create_new_parent(batch, local_state='testing')
-        self.env['runbot.runbot']._gc_testing(self.host)
+        self.env['runbot.runbot']._gc_obsolete_builds()
         self.assertFalse(self.child.to_kill, 'the new parent may still link this child since the build is testing')
 
         new_parent.local_state = 'done'
-        self.env['runbot.runbot']._gc_testing(self.host)
+        self.env['runbot.runbot']._gc_obsolete_builds()
         self.assertTrue(self.child.to_kill)
 
 

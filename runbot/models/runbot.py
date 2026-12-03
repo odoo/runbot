@@ -44,8 +44,6 @@ class Runbot(models.AbstractModel):
         return file_path
 
     def _scheduler(self, host):
-        self._gc_testing(host)
-        self._commit()
         processed = 0
         for build in host._get_builds([('requested_action', 'in', ['wake_up', 'deathrow'])]):
             build = build.browse(build.id)
@@ -91,6 +89,8 @@ class Runbot(models.AbstractModel):
 
     def _assign_pending_builds(self):
         _logger.info('Assigning pending builds to hosts')
+        self._gc_obsolete_builds()
+        self._commit()
         priority_builds, normal_builds, scheduled_builds, __ = self._get_build_to_assign()
 
         builders = self.env['runbot.host'].search([('nb_worker', '>', 0), ('is_builder', '=', True), ('assigned_only', '=', False)])
@@ -158,30 +158,33 @@ class Runbot(models.AbstractModel):
         for build in Build.browse(build_ids)[running_max:]:
             build._kill(None)
 
-    def _gc_testing(self, host):
-        """garbage collect builds that could be killed"""
-        # decide if we need room
+    def _gc_obsolete_builds(self):
+        """kill the obsolete builds when too many builds are waiting for a host"""
         Build = self.env['runbot.build']
-        domain_host = host._get_build_domain()
-        testing_builds = Build.search(domain_host + [('local_state', 'in', ['testing', 'pending']), ('message_ids', '=', False)])
-        used_slots = len(testing_builds)
-        available_slots = host.nb_worker - used_slots
+        max_pending = int(self.env['ir.config_parameter'].sudo().get_param('runbot.runbot_gc_max_pending', default=0))
         nb_pending = Build.search_count([('local_state', '=', 'pending'), ('host', '=', False)])
-        if available_slots > 0 or nb_pending == 0:
+        if nb_pending <= max_pending:
             return
 
-        killable_build = []
-
+        testing_builds = Build.search([('local_state', 'in', ['testing', 'pending']), ('host', '!=', False)])
+        checked = Build
+        killable_builds = Build
         for build in testing_builds:
-            if build.top_parent.killable:
-                killable_build.append(build.top_parent)
+            top_parent = build.top_parent
+            if top_parent in checked:
+                continue
+            checked |= top_parent
+            if top_parent.to_kill:
+                continue
+            if top_parent._is_obsolete():
+                killable_builds |= top_parent
                 continue
             # a build can have multiple parents but no direct parent id
             # in this cas we can kill under two conditions:
-            # - the build is not linked to any parent non killable build (or the link are orphan_result)
+            # - the build is not linked to any parent non obsolete build (or the link are orphan_result)
             # - the build won't be linked again to any
             if not build.parent_id and build.parent_link_ids:
-                has_alive_parent = not all(l.orphan_result or l.parent_id.top_parent.killable for l in build.parent_link_ids)
+                has_alive_parent = not all(l.orphan_result or l.parent_id.top_parent._is_obsolete() for l in build.parent_link_ids)
                 if not has_alive_parent:
                     top_parents = build.linked_parent_build_ids.top_parent
                     candidate_batches = top_parents.slot_ids.batch_id.bundle_id.last_batch.filtered(lambda b: b.state in ['preparing', 'ready'])
@@ -189,11 +192,11 @@ class Runbot(models.AbstractModel):
                         continue
                     if any(batch.slot_ids.filtered(lambda s: s.trigger_id in top_parents.trigger_id and (not s.build_id or s.build_id.local_state != 'done')) for batch in candidate_batches):
                         continue
-                    killable_build.append(build.top_parent)
-                    continue
+                    killable_builds |= top_parent
 
-        for build in killable_build:
+        for build in killable_builds:
             build._ask_kill(message='Build automatically killed, new build found.')
+            self._commit()
 
     def _reload_nginx(self):
         env = self.env

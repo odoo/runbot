@@ -806,7 +806,7 @@ class TestBuildResult(RunbotCase):
 class TestGc(RunbotCaseMinimalSetup):
 
     def test_repo_gc_testing(self):
-        """ test that builds are killed when room is needed on a host """
+        """ test that obsolete builds are killed when too many builds are pending """
 
         self.additionnal_setup()
 
@@ -849,8 +849,8 @@ class TestGc(RunbotCaseMinimalSetup):
         build_b.write({'local_state': 'testing', 'host': 'runbot_yyy'})
 
 
-        # no room needed, verify that nobody got killed
-        self.Runbot._gc_testing(host)
+        # no obsolete build, verify that nobody got killed
+        self.Runbot._gc_obsolete_builds()
         self.assertFalse(build_a.to_kill)
         self.assertFalse(build_b.to_kill)
 
@@ -861,7 +861,7 @@ class TestGc(RunbotCaseMinimalSetup):
         bundle_a.last_batch._process()
         build_a_last = bundle_a.last_batch.slot_ids[0].build_id
         self.assertEqual(build_a_last.local_state, 'pending')
-        self.assertTrue(build_a.killable, 'The previous build in the batch should be killable')
+        self.assertTrue(build_a._is_obsolete(), 'The previous build in the batch should be obsolete')
 
         # the build_b create a child build
         children_b = self.Build.create({
@@ -870,8 +870,9 @@ class TestGc(RunbotCaseMinimalSetup):
             'build_type': build_b.build_type,
         })
 
-        # no room needed, verify that nobody got killed
-        self.Runbot._gc_testing(host)
+        # not enough pending builds, verify that nobody got killed
+        self.env['ir.config_parameter'].sudo().set_param('runbot.runbot_gc_max_pending', 100)
+        self.Runbot._gc_obsolete_builds()
         self.assertFalse(build_a.to_kill)
         self.assertFalse(build_b.to_kill)
         self.assertFalse(build_a_last.to_kill)
@@ -880,12 +881,11 @@ class TestGc(RunbotCaseMinimalSetup):
         # now children_b starts on runbot_xxx
         children_b.write({'local_state': 'testing', 'host': host.name})
 
-        # we are  now in a situation where there is no more room on runbot_xxx
-        # and there is a pending build: build_a_last
-        # so we need to make room
-        self.Runbot._gc_testing(host)
+        # too many pending builds, the obsolete build must be killed
+        self.env['ir.config_parameter'].sudo().set_param('runbot.runbot_gc_max_pending', 0)
+        self.Runbot._gc_obsolete_builds()
 
-        # the killable build should have been marked to be killed
+        # the obsolete build should have been marked to be killed
         self.assertTrue(build_a.to_kill)
         self.assertFalse(build_b.to_kill)
         self.assertFalse(build_a_last.to_kill)

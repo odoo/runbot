@@ -95,7 +95,7 @@ class TestBatchSkip(RunbotCase):
     !! This test class was mostly AI written
 
     When a new batch replaces an older one, builds of the older batch must be
-    skipped (pending) or marked killable (waiting/testing) *unless* they are
+    skipped (pending) or considered obsolete (waiting/testing) *unless* they are
     still genuinely needed by another batch.
 
     A build is still needed when it is attached to an unfinished batch
@@ -154,7 +154,7 @@ class TestBatchSkip(RunbotCase):
         return batch
 
     def assertNotKilled(self, build, msg=None):
-        self.assertFalse(build.killable, msg or 'build should not have been marked killable')
+        self.assertFalse(build._is_obsolete(), msg or 'build should not be obsolete')
         self.assertNotEqual(build.local_result, 'skipped')
 
     def test_skip_killable_when_other_slot_is_on_a_done_batch(self):
@@ -163,7 +163,7 @@ class TestBatchSkip(RunbotCase):
         batch_1 had a red minimal check, so the slot for the heavy trigger got a
         params but never a build; batch_1 was then marked `done` and `_skip` was
         never given a chance to flag its slots as skipped. The build created in
-        batch_2 must still become killable when batch_3 replaces batch_2.
+        batch_2 must still become obsolete when batch_3 replaces batch_2.
         """
         batch_1 = self._create_batch(self.dev_bundle, 'done', params=self.shared_params, build=None, is_last=False)
 
@@ -177,7 +177,7 @@ class TestBatchSkip(RunbotCase):
         self.assertEqual(batch_2.state, 'skipped')
         self.assertFalse(batch_1.slot_ids.skipped, 'a done batch keeps its slots untouched')
         self.assertTrue(batch_2.slot_ids.skipped)
-        self.assertTrue(build.killable, 'build should have been marked killable')
+        self.assertTrue(build._is_obsolete(), 'build should be obsolete')
 
     def test_skip_pending_build_when_other_slot_is_on_a_done_batch(self):
         """Same scenario, but the build never started: it must be skipped."""
@@ -199,7 +199,7 @@ class TestBatchSkip(RunbotCase):
         batch_2 = self._create_batch(self.dev_bundle, 'ready', params=self.shared_params, build=build)
 
         batch_2._skip()
-        self.assertTrue(build.killable, 'build should have been marked killable')
+        self.assertTrue(build._is_obsolete(), 'build should be obsolete')
 
     def test_skip_killable_when_other_slot_batch_is_not_the_last_one(self):
         """A running batch that is no longer the last of its bundle is stale.
@@ -218,7 +218,7 @@ class TestBatchSkip(RunbotCase):
         batch = self._create_batch(self.dev_bundle, 'ready', params=self.shared_params, build=build)
         batch._skip()
 
-        self.assertTrue(build.killable, 'build should have been marked killable')
+        self.assertTrue(build._is_obsolete(), 'build should be obsolete')
 
     # ------------------------------------------------------------------
     # non regression: builds that must survive
@@ -283,7 +283,7 @@ class TestBatchSkip(RunbotCase):
         batch = self._create_batch(self.dev_bundle, 'ready', params=self.shared_params, build=build)
         batch._skip()
 
-        self.assertFalse(build.killable, 'build should not have been marked killable')
+        self.assertFalse(build._is_obsolete(), 'build should not be obsolete')
 
     def test_skip_does_not_touch_finished_builds(self):
         """Running and done builds are left alone."""
