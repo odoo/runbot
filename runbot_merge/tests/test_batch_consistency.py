@@ -172,7 +172,7 @@ Inconsistent targets:
     env.run_crons()
     assert not pr1_id.blocked
     assert not pr2_id.blocked
-    assert b.blocked == "Multiple target branches: 'other, master'"
+    assert b.blocked == "Multiple target branches: 'master, other'"
     assert env['runbot_merge.stagings'].search_count([]) == 0
 
     act = pr2_id.button_split()

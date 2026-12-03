@@ -1394,8 +1394,12 @@ For your own safety I've ignored *everything in your entire comment*.
         # temporarily on the same head, or on the same head with different
         # targets
         updateable = self.filtered(lambda p: not p.merge_date)
-        updateable.statuses = statuses or '{}'
+        update = json.loads(statuses or '{}')
         for pr in updateable:
+            st = json.loads(pr.statuses)
+            st.update(update)
+            pr.statuses = json.dumps(st)
+
             if pr.status == "failure":
                 for ci, status in pr.expected_statuses():
                     if status['state'] in ('error', 'failure'):
@@ -1467,6 +1471,7 @@ For your own safety I've ignored *everything in your entire comment*.
     )
     def _compute_state(self):
         for pr in self:
+            oldstate = pr.state
             if pr.closed:
                 pr.state = "closed"
             elif pr.batch_id.merge_date:
@@ -1478,7 +1483,8 @@ For your own safety I've ignored *everything in your entire comment*.
             else:
                 states = ("opened", "approved", "validated", "ready")
                 pr.state = states[bool(pr.reviewed_by) | ((pr.status == "success") << 1)]
-
+            if pr.state != oldstate:
+                pr.env['runbot_merge.pull_requests.status'].create({'pr_id': pr.id})
 
     def _notify_ci_new_failure(self, ci, st):
         prev = json.loads(self.previous_failure)
@@ -1486,23 +1492,6 @@ For your own safety I've ignored *everything in your entire comment*.
             prev[ci] = st
             self.previous_failure = json.dumps(prev)
             self._notify_ci_failed(ci)
-
-    def _notify_merged(self, gh, payload):
-        deployment = gh('POST', 'deployments', json={
-            'ref': self.head, 'environment': 'merge',
-            'description': f"Merge {self.display_name} into {self.target.name}",
-            'task': 'merge',
-            'auto_merge': False,
-            'required_contexts': [],
-        }).json()
-        gh('POST', 'deployments/{}/statuses'.format(deployment['id']), json={
-            'state': 'success',
-            'target_url': 'https://github.com/{}/commit/{}'.format(
-                self.repository.name,
-                payload['sha'],
-            ),
-            'description': f"Merged {self.display_name} in {self.target.name} at {payload['sha']}"
-        })
 
     def _statuses_equivalent(self, a, b):
         """ Check if two statuses are *equivalent* meaning the description field

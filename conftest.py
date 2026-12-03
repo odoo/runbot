@@ -1317,6 +1317,17 @@ class Repo:
         time.sleep(1)
         return PR(self, r.json()['number'])
 
+    def statuses(self, commit: Commit) -> dict[str, dict[str, str]]:
+        r = self._session.get(f'https://api.github.com/repos/{self.name}/commits/{commit.id}/status')
+        assert 200 <= r.status_code < 300, r.text
+        return {
+            status['context']: {
+                k: status[k]
+                for k in ('state', 'description', 'target_url', 'created_at', 'updated_at')
+            }
+            for status in r.json()['statuses']
+        }
+
     def post_status(self, ref, status, context='default', **kw):
         assert self.hook
         assert status in ('error', 'failure', 'pending', 'success')

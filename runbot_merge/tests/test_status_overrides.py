@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from utils import seen, Commit, to_pr
+from utils import seen, Commit, to_pr, matches
 
 
 def test_no_duplicates(env):
@@ -110,7 +110,14 @@ def test_basic(env, project, make_repo, users, setreviewers, config, setoverride
         (botname, f"@{users['reviewer']} you can't override=l/int."),
         (users['other'], "hansen override=l/int"),
     ]
-    assert pr_id.statuses == '{}'
+    assert json.loads(pr_id.statuses) == {
+        'mergebot': {
+            'state': 'success',
+            'target_url': pr_id.url,
+            'description': 'Ready.',
+            'updated_at': matches("$$"),
+        }
+    }
     assert json.loads(pr_id.overrides) == {'l/int': {
         'state': 'success',
         'target_url': comments[-1]['html_url'],
@@ -167,7 +174,14 @@ def test_multiple(env, project, make_repo, users, setreviewers, config):
         assert pr_id.state == 'validated'
 
         comments = pr.comments
-        assert pr_id.statuses == '{}'
+        assert json.loads(pr_id.statuses) == {
+            'mergebot': {
+                'state': 'failure',
+                'description': "Waiting for approval.",
+                'target_url': pr_id.url,
+                'updated_at': matches('$$')
+            }
+        }
         assert json.loads(pr_id.overrides) == {
             'l/int': {
                 'state': 'success',
@@ -222,9 +236,16 @@ def test_no_repository(env, project, make_repo, users, setreviewers, config, bot
         (botname, seen(env, pr)),
         (users['other'], "hansen override=l/int"),
     ]
-    assert pr_id.statuses == '{}'
+    assert json.loads(pr_id.statuses) == {
+        'mergebot': {
+            'state': 'success',
+            'description': "Ready.",
+            'target_url': pr_id.url,
+            'updated_at': matches('$$'),
+        }
+    }
     assert json.loads(pr_id.overrides) == {'l/int': {
         'state': 'success',
         'target_url': comments[-1]['html_url'],
-        'description': 'Overridden by @{}'.format(users['other']),
+        'description': f'Overridden by @{users["other"]}',
     }}

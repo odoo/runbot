@@ -197,7 +197,7 @@ class Batch(models.Model):
                 batch.blocked = "Merged."
             elif not batch.active:
                 batch.blocked = "all prs are closed"
-            elif len(targets := batch.prs.mapped('target')) > 1:
+            elif len(targets := batch.prs.mapped('target').sorted('id')) > 1:
                 batch.blocked = f"Multiple target branches: {', '.join(targets.mapped('name'))!r}"
             elif blocking := batch.prs.filtered(
                 lambda p: p.error or p.draft

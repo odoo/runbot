@@ -41,12 +41,12 @@ def test_override_inherited(env, config, make_repo, users):
     assert pr1_id.number == 2
     assert pr1_id.target.name == 'b'
     assert pr1_id.state == 'validated'
-    assert statuses(pr1_id) == {'default': 'success'}
+    assert statuses(pr1_id) == {'mergebot': 'failure', 'default': 'success'}
 
     assert pr2_id.parent_id == pr1_id
     assert pr2_id.target.name == 'c'
     assert pr2_id.state == 'validated'
-    assert statuses(pr2_id) == {'default': 'success'}
+    assert statuses(pr2_id) == {'mergebot': 'failure', 'default': 'success'}
 
     # now we edit the child PR
     pr1 = repo.get_pr(pr1_id.number)
@@ -95,7 +95,7 @@ def test_override_combination(env, config, make_repo, users):
 
     pr0_id = to_pr(env, pr)
     assert pr0_id.state == 'ready'
-    assert statuses(pr0_id) == {'ci/runbot': 'success', 'legal/cla': 'success'}
+    assert statuses(pr0_id) == {'mergebot': 'success', 'ci/runbot': 'success', 'legal/cla': 'success'}
 
     with repo:
         repo.post_status('staging.a', 'success', 'legal/cla')
@@ -106,7 +106,7 @@ def test_override_combination(env, config, make_repo, users):
     # override legal/cla then the PR should be validated
     pr1_id =  env['runbot_merge.pull_requests'].search([('parent_id', '=', pr0_id.id)])
     assert pr1_id.state == 'opened'
-    assert statuses(pr1_id) == {'ci/runbot': 'success'}
+    assert statuses(pr1_id) == {'mergebot': 'failure', 'ci/runbot': 'success'}
     with repo:
         repo.get_pr(pr1_id.number).post_comment('hansen override=legal/cla', config['role_reviewer']['token'])
     env.run_crons()
@@ -124,5 +124,5 @@ def test_override_combination(env, config, make_repo, users):
     env.run_crons()
     assert pr1_id.state == 'opened'
     assert not pr1_id.parent_id
-    assert statuses(pr1_id) == {'legal/cla': 'success'}, \
+    assert statuses(pr1_id) == {'mergebot': 'failure', 'legal/cla': 'success'}, \
         "should only have its own status left"
