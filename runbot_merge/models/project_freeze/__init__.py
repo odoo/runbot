@@ -65,8 +65,10 @@ class FreezeWizard(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        fw_cron = self.env.ref('runbot_merge.port_forward')
+        self.env.cr.execute('SELECT FROM ir_cron WHERE id = %s FOR NO KEY UPDATE', [fw_cron.id])
         r = super().create(vals_list)
-        self.env.ref('runbot_merge.port_forward').active = False
+        fw_cron.active = False
         return r
 
     @api.onchange('release_label')
@@ -192,7 +194,7 @@ class FreezeWizard(models.Model):
         # we don't want to run concurrently to the crons above, though we
         # don't need to prevent read access to them
         self.env.cr.execute(
-            'SELECT FROM ir_cron WHERE id =ANY(%s) FOR SHARE NOWAIT',
+            'SELECT FROM ir_cron WHERE id =ANY(%s) FOR SHARE',
             [conflict_crons.ids]
         )
 
