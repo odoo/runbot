@@ -13,11 +13,9 @@ import tempfile
 import typing
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from itertools import chain
 from operator import itemgetter
 from subprocess import CalledProcessError
 from typing import Dict, Union, Optional, Literal, Callable, Iterator, Tuple, List, TypeAlias, Any
-from urllib.parse import urlsplit
 
 from markupsafe import Markup
 from werkzeug.datastructures import Headers
@@ -283,7 +281,7 @@ For-Commit-Id: {it.head}
             # likely transient github errors, abort staging but resume some time later
             icp = env['ir.config_parameter'].get_param('runbot_merge.github_benign.remote_rejected', None)
             if icp is None:
-                icp = 'failure,Internal Server Error'
+                icp = 'failure,Internal Server Error,missing necessary objects'
                 env['ir.config_parameter'].set_param('runbot_merge.github_benign.remote_rejected', icp)
             transients = icp.split(',')
             if all(
