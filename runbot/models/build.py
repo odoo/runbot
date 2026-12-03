@@ -725,6 +725,24 @@ class BuildResult(models.Model):
                 **build_values,
             })
 
+    def _is_unused_linked_build(self):
+        # a build can have multiple parents but no direct parent id
+        # in this cas we can kill under two conditions:
+        # - the build is not linked to any parent non killable build (or the link are orphan_result)
+        # - the build won't be linked again to any
+        self.ensure_one()
+        if self.parent_id or not self.parent_link_ids:
+            return False
+        if not all(link.orphan_result or link.parent_id.top_parent.killable for link in self.parent_link_ids):
+            return False
+        top_parents = self.linked_parent_build_ids.top_parent
+        candidate_batches = top_parents.slot_ids.batch_id.bundle_id.last_batch.filtered(lambda b: b.state in ['preparing', 'ready'])
+        if any(candidate_batch.state == 'preparing' for candidate_batch in candidate_batches):
+            return False
+        if any(batch.slot_ids.filtered(lambda s: s.trigger_id in top_parents.trigger_id and (not s.build_id or s.build_id.local_state != 'done')) for batch in candidate_batches):  # ruff: ignore[needless-bool]
+            return False
+        return True
+
     def _get_link_candidate(self, params, orphan=False):
         self.ensure_one()
         candidates = params.build_ids.filtered(
@@ -1953,7 +1971,7 @@ class BuildLink(models.Model):
     _order = 'id desc'
 
     parent_id = fields.Many2one('runbot.build', string='Parent Build', required=True, ondelete='cascade')
-    child_id = fields.Many2one('runbot.build', string='Child Build', required=True, ondelete='cascade')
+    child_id = fields.Many2one('runbot.build', string='Child Build', required=True, ondelete='cascade', index=True)
     params_id = fields.Many2one('runbot.build.params', string='Params', related='child_id.params_id', store=True)
     orphan_result = fields.Boolean(string='Orphan Result', help='If set, the result of the child build will not be taken into account for the parent build result')
     link_type = fields.Selection([('created', 'Build created'), ('matched', 'Existing build matched'), ('rebuild', 'Rebuild')], required=True, default="created")

@@ -92,6 +92,23 @@ class TestLinkedBuildGc(RunbotCase):
         self.env['runbot.runbot']._gc_testing(self.host)
         self.assertTrue(self.child.to_kill)
 
+    def test_pending_not_assigned(self):
+        self.child.write({'local_state': 'pending', 'host': False})
+        self.env['runbot.runbot']._gc_pending_linked_builds()
+        self.assertEqual(self.child.local_state, 'pending', 'the parent is still alive')
+
+        self.parent.killable = True
+        batch = self.dev_bundle._force()
+        batch.state = 'ready'
+        new_parent = self.create_new_parent(batch, local_state='testing')
+        self.env['runbot.runbot']._gc_pending_linked_builds()
+        self.assertEqual(self.child.local_state, 'pending', 'the new parent may still link this child')
+
+        new_parent.local_state = 'done'
+        self.env['runbot.runbot']._gc_pending_linked_builds()
+        self.assertEqual(self.child.local_state, 'done')
+        self.assertEqual(self.child.local_result, 'skipped')
+
 
 class TestLinkedBuildGlobals(RunbotCase):
     """global_state and global_result of a parent using build links"""
