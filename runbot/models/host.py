@@ -302,7 +302,8 @@ class Host(models.Model):
                         ir_log['message'] = ir_log['message'][:10000] + "\n ...<message too long, truncated>"
 
                 logs_to_send.append(ir_log)
-            build.log_counter = log_counter
+            if build.log_counter != log_counter:  # avoid useless writes at each scheduler loop
+                build.log_counter = log_counter
 
         if logs_to_send:
             self.env['ir.logging'].create(logs_to_send)

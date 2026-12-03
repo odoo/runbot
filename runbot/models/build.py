@@ -448,14 +448,14 @@ class BuildResult(models.Model):
             if record._get_state_score(record.local_state) > waiting_score and children:  # if finish, check children
                 children_state = record._get_youngest_state([child.global_state for child in children])
                 if record._get_state_score(children_state) > waiting_score:
-                    record.global_state = record.local_state
+                    global_state = record.local_state
                 else:
-                    record.global_state = 'waiting'
+                    global_state = 'waiting'
             else:
-                record.global_state = record.local_state
+                global_state = record.local_state
 
             if record.local_result and record._get_result_score(record.local_result) >= record._get_result_score('ko'):
-                record.global_result = record.local_result
+                global_result = record.local_result
             else:
                 children_ids = [child.id for child in record.children_ids if not child.orphan_result]
                 children_ids += [link.child_id.id for link in record.child_link_ids if not link.orphan_result and not link.child_id.orphan_result]
@@ -463,11 +463,20 @@ class BuildResult(models.Model):
                 if children:
                     children_result = record._get_worst_result([child.global_result for child in children], max_res='ko')
                     if record.local_result:
-                        record.global_result = record._get_worst_result([record.local_result, children_result])
+                        global_result = record._get_worst_result([record.local_result, children_result])
                     else:
-                        record.global_result = children_result
+                        global_result = children_result
                 else:
-                    record.global_result = record.local_result
+                    global_result = record.local_result
+
+            # avoid useless writes (and write_date updates) since this is called at each scheduler loop
+            values = {}
+            if record.global_state != global_state:
+                values['global_state'] = global_state
+            if record.global_result != global_result:
+                values['global_result'] = global_result
+            if values:
+                record.write(values)
 
     @api.depends('message_ids')
     def _compute_to_kill(self):
