@@ -11,13 +11,19 @@ from dateutil.relativedelta import relativedelta
 from markupsafe import Markup
 from werkzeug.urls import url_join
 
-from odoo import api, fields, models
+from odoo import api, Command, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.fields import Domain
 from odoo.tools import SQL, lazy, ormcache
+from odoo.tools.mail import html_to_inner_content, plaintext2html
+from odoo.tools.misc import format_datetime
 
 from ..common import TestTagsParser, transactioncache
 from ..fields import JsonDictField
+
+INVESTIGATION_PREVIEW_CHARS = 240
+INVESTIGATION_TIME_FORMAT = 'HH:mm:ss'
+INVESTIGATION_DATE_TIME_FORMAT = 'yy-MM-dd HH:mm'
 
 _logger = logging.getLogger(__name__)
 
@@ -221,6 +227,10 @@ class BuildError(models.Model):
     name = fields.Char("Name")
     active = fields.Boolean('Open (not fixed)', default=True, tracking=True)
     project_id = fields.Many2one('runbot.project', 'Project', index=True)  # for access rights
+    investigation_ids = fields.One2many(
+        'runbot.build.error.investigation', 'error_id', string='Investigation notes',
+        context={'active_test': True},  # x2many fields read archived records by default: a retracted note is hidden
+    )
     description = fields.Text("Description", store=True, compute='_compute_description')
     content = fields.Text("Error contents", compute='_compute_content', search="_search_content")
     error_content_ids = fields.One2many('runbot.build.error.content', 'error_id')
@@ -1304,6 +1314,114 @@ class ErrorBulkWizard(models.TransientModel):
             if self.chatter_comment:
                 for build_error in error_ids:
                     build_error.message_post(body=Markup('%s') % self.chatter_comment, subject="Bullk Wizard Comment")
+
+
+class BuildErrorInvestigation(models.Model):
+    _name = 'runbot.build.error.investigation'
+    _description = "Build error investigation note"
+    _inherits = {'mail.message': 'mail_message_id'}
+    _order = 'id desc'
+
+    mail_message_id = fields.Many2one('mail.message', required=True, ondelete='cascade', index=True)
+    error_id = fields.Many2one('runbot.build.error', required=True, ondelete='cascade', index=True)
+    active = fields.Boolean(default=True, help="A retracted note is archived, its message stays in the chatter.")
+    # Field that shows a plain-text input, value is converted and stored into 'body'.
+    note = fields.Text(store=False)
+    char_limit = fields.Integer('Character limit', compute='_compute_char_limit')
+    voucher_ids = fields.Many2many('res.users', 'runbot_investigation_voucher_rel', 'investigation_id', 'user_id', string='Vouched by')
+    voucher_count = fields.Integer('Vouchers', compute='_compute_state')
+    state = fields.Selection(
+        [('unverified', 'Unverified'), ('confirmed', 'Confirmed')],
+        string='Status', compute='_compute_state',
+        help="Confirmed: at least one user other than the author vouched for it.",
+    )
+    preview_text = fields.Char('Card text', compute='_compute_preview')
+    is_truncated = fields.Boolean('Preview is truncated', compute='_compute_preview')
+    short_date = fields.Char('Short date', compute='_compute_short_date')
+    can_vouch = fields.Boolean(compute='_compute_rights')
+    can_unvouch = fields.Boolean(compute='_compute_rights')
+    can_retract = fields.Boolean(compute='_compute_rights')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        vals_list = [dict(vals) for vals in vals_list]
+        for vals in vals_list:
+            note = (vals.pop('note', None) or '').strip()
+            if not note:
+                raise ValidationError(self.env._("An investigation note cannot be empty."))
+            error = self.env['runbot.build.error'].browse(vals['error_id'])
+            vals['mail_message_id'] = error.message_post(body=plaintext2html(note), message_type='comment').id
+        return super().create(vals_list)
+
+    def _compute_char_limit(self):
+        self.char_limit = INVESTIGATION_PREVIEW_CHARS
+
+    @api.depends('voucher_ids')
+    def _compute_state(self):
+        for note in self:
+            note.state = 'confirmed' if note.voucher_ids else 'unverified'
+            note.voucher_count = len(note.voucher_ids)
+
+    @api.depends('body')
+    def _compute_preview(self):
+        for note in self:
+            text = ' '.join(html_to_inner_content(note.body).split())
+            note.is_truncated = len(text) > INVESTIGATION_PREVIEW_CHARS
+            note.preview_text = text[:INVESTIGATION_PREVIEW_CHARS]
+
+    @api.depends('date')
+    @api.depends_context('tz')
+    def _compute_short_date(self):
+        today = fields.Datetime.context_timestamp(self, fields.Datetime.now()).date()
+        for note in self:
+            is_today = fields.Datetime.context_timestamp(note, note.date).date() == today
+            note.short_date = format_datetime(
+                self.env, note.date, tz=self.env.tz.zone,
+                dt_format=INVESTIGATION_TIME_FORMAT if is_today else INVESTIGATION_DATE_TIME_FORMAT,
+            )
+
+    @api.depends('create_uid', 'active', 'voucher_ids')
+    @api.depends_context('uid')
+    def _compute_rights(self):
+        user = self.env.user
+        is_admin = user.has_group('runbot.group_runbot_advanced_user')
+        for note in self:
+            is_author = note.create_uid == user
+            note.can_vouch = note.active and not is_author and user not in note.voucher_ids
+            note.can_unvouch = note.active and user in note.voucher_ids
+            note.can_retract = note.active and (is_author or is_admin)
+
+    def action_save(self):
+        # reloading the view closes the dialog and refreshes the cards and the chatter
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
+
+    def action_vouch(self):
+        self.ensure_one()
+        if not self.can_vouch:
+            raise UserError(self.env._("You cannot vouch for this note: it is your own, already vouched by you or retracted."))
+        # sudo: every user who can read a note may vouch for it
+        self.sudo().voucher_ids = [Command.link(self.env.uid)]
+
+    def action_unvouch(self):
+        self.ensure_one()
+        if not self.can_unvouch:
+            raise UserError(self.env._("You did not vouch for this note."))
+        # sudo: every user who can read a note may retract their own vouch
+        self.sudo().voucher_ids = [Command.unlink(self.env.uid)]
+
+    def action_retract(self):
+        self.ensure_one()
+        if not self.can_retract:
+            raise UserError(self.env._("Only the author of a note, or a runbot administrator, can retract it."))
+        # sudo: authors and advanced users may retract notes
+        self.sudo().active = False
+        intro = self.env._(
+            "Retracted investigation note by %(author)s (%(date)s):",
+            author=self.author_id.name, date=format_datetime(self.env, self.date, tz=self.env.tz.zone, dt_format='short'),
+        )
+        self.error_id.message_post(body=Markup("<p>%s</p><blockquote>%s</blockquote>") % (intro, self.body))
+        # reloading the view closes the dialog and refreshes the cards and the chatter
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
 
 class ErrorQualifyRegex(models.Model):

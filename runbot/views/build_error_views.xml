@@ -19,6 +19,61 @@
               <group string="Base info">
                 <field name="name"/>
                 <field name="project_id" readonly="error_content_ids"/>
+                <field name="investigation_ids" string="Investigation" class="o_runbot_investigation_notes" context="{'default_error_id': id}">
+                    <kanban delete="0">
+                      <field name="is_truncated"/>
+                      <field name="date"/>
+                      <field name="voucher_count"/>
+                      <templates>
+                        <t t-name="card">
+                          <t t-set="is_recent" t-value="luxon.DateTime.now().diff(luxon.DateTime.fromISO(record.date.raw_value), 'seconds').seconds &lt; 60"/>
+                          <div class="d-flex align-items-start gap-2">
+                            <div class="flex-grow-1">
+                              <field name="preview_text"/>
+                              <span t-if="record.is_truncated.raw_value" class="text-muted">... <span class="smaller">(click to read more)</span></span>
+                            </div>
+                            <div class="d-flex flex-column align-items-end">
+                              <span class="smaller text-nowrap rounded px-1" t-att-class="is_recent ? 'fw-bold bg-warning-subtle text-body' : 'text-muted'" t-att-title="record.date.value"><field name="short_date"/></span>
+                              <span t-if="record.voucher_count.raw_value" class="text-warning smaller text-nowrap" title="Vouched for by other users">
+                                <t t-foreach="[0, 1, 2]" t-as="star" t-key="star">
+                                  <i t-if="record.voucher_count.raw_value &gt; star" class="fa fa-star"/>
+                                </t>
+                              </span>
+                            </div>
+                          </div>
+                        </t>
+                      </templates>
+                    </kanban>
+                    <form>
+                      <field name="can_vouch" invisible="1"/>
+                      <field name="can_unvouch" invisible="1"/>
+                      <field name="can_retract" invisible="1"/>
+                      <field name="char_limit" invisible="1"/>
+                      <field name="error_id" invisible="1"/>
+                      <sheet>
+                        <field name="note" invisible="id" required="1" widget="runbot_char_counter" options="{'limit_field': 'char_limit'}" rows="6" class="w-100" placeholder="What did you find, try or rule out?"/>
+                        <group invisible="not id">
+                          <group>
+                            <field name="author_id" readonly="1" options="{'no_open': True}"/>
+                            <field name="date" readonly="1"/>
+                          </group>
+                          <group>
+                            <field name="state" readonly="1" widget="badge" decoration-success="state == 'confirmed'" decoration-warning="state == 'unverified'"/>
+                            <field name="voucher_ids" readonly="1" widget="many2many_tags" options="{'no_open': True}"/>
+                          </group>
+                        </group>
+                        <field name="body" readonly="1" invisible="not id"/>
+                      </sheet>
+                      <footer>
+                        <button string="Save" name="action_save" type="object" class="btn-primary" invisible="id"/>
+                        <button string="Close" special="cancel" class="btn-primary" invisible="not id"/>
+                        <button name="action_vouch" type="object" string="Vouch" invisible="not id or not can_vouch" title="Confirm that this explanation is correct"/>
+                        <button name="action_unvouch" type="object" string="Remove my vouch" invisible="not id or not can_unvouch"/>
+                        <button string="Vouch" disabled="1" invisible="not id or can_vouch or can_unvouch" title="You cannot vouch for your own note"/>
+                        <button name="action_retract" type="object" string="Retract" class="btn-danger ms-auto" invisible="not id or not can_retract" confirm="Retract this note? It disappears from the investigation notes, its text stays in the chatter."/>
+                      </footer>
+                    </form>
+                </field>
                 <field name="error_content_ids" readonly="1">
                     <list limit="5">
                       <field name="content" readonly="1"/>
@@ -324,8 +379,11 @@
           <field name="only_trigger_ids"/>
           <field name="trigger_ids"/>
           <filter string="Assigned to me" name="my_errors" domain="[('responsible', '=', uid)]"/>
-          <separator/>
           <filter string="Customer is me" name="my_errors_customer" domain="[('customer', '=', uid)]"/>
+          <filter string="Investigated by me" name="investigated_by_me" domain="[('investigation_ids', 'any', [('active', '=', True), ('create_uid', '=', uid)])]"/>
+          <separator/>
+          <filter string="Investigated" name="investigated" domain="[('investigation_ids', 'any', [('active', '=', True)])]"/>
+          <filter string="Not investigated" name="not_investigated" domain="[('investigation_ids', 'not any', [('active', '=', True)])]"/>
           <separator/>
           <filter string="Undeterministic" name="random_error" domain="[('random', '=', True)]"/>
           <filter string="Deterministic" name="random_error" domain="[('random', '=', False)]"/>

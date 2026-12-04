@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="runbot.CharCounterField" t-inherit="web.TextField" t-inherit-mode="primary">
+        <xpath expr="//div[@t-ref='div']" position="inside">
+            <div class="mt-1 smaller"
+                 t-att-class="{'text-danger': isOver, 'text-warning': isNear and !isOver, 'text-muted': !isNear}">
+                <div class="progress mb-1" style="height: 4px;">
+                    <div class="progress-bar"
+                         t-att-class="{'bg-danger': isOver, 'bg-warning': isNear and !isOver, 'bg-success': !isNear}"
+                         t-att-style="'width: ' + percent + '%'"/>
+                </div>
+                <span t-out="state.length"/> / <span t-out="limit"/> characters
+                <t t-if="isOver"> - only the first <t t-out="limit"/> show on the note card, consider summarizing.</t>
+                <t t-else=""> - the note card cuts longer notes.</t>
+            </div>
+        </xpath>
+    </t>
+
+</templates>

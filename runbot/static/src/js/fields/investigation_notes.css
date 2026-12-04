@@ -1,0 +1,4 @@
+/* the card creating a note comes first, the notes follow */
+.o_runbot_investigation_notes .o-kanban-button-new {
+    order: -1;
+}
