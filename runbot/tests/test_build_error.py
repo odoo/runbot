@@ -1,8 +1,8 @@
 import hashlib
 from unittest.mock import patch
 
-from odoo import fields
-from odoo.exceptions import AccessError, ValidationError
+from odoo import Command, fields
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 
 from .common import RunbotCase
@@ -947,6 +947,93 @@ class TestBuildError(TestBuildErrorCommon):
 
         # and the runbot admin user can change it back
         error.with_user(runbot_manager).test_tags = False
+
+    def _post_investigation_note(self, error, user, text):
+        return self.env['runbot.build.error.investigation'].with_user(user).create({'error_id': error.id, 'note': text})
+
+    def test_investigation_notes(self):
+        self.stop_patcher('isfile')  # prevent user creation
+        user = new_test_user(self.env, login='investigator', name='investigator', groups='base.group_user')
+        error = self.BuildError.create({})
+
+        with self.assertRaises(ValidationError):
+            self._post_investigation_note(error, user, ' \n ')
+
+        note = self._post_investigation_note(error, user, 'checked the logs\n<b>not html</b>')
+
+        self.assertEqual(error.investigation_ids, note)
+        self.assertEqual(error.with_user(user).investigation_ids, note)
+
+        with self.assertRaises(AccessError):
+            note.with_user(user).body = 'rewritten'
+        with self.assertRaises(AccessError):
+            note.with_user(user).unlink()
+        with self.assertRaises(AccessError):
+            error.with_user(user).write({'investigation_ids': [Command.create({'note': 'through the error'})]})
+
+    def test_investigation_note_verification(self):
+        self.stop_patcher('isfile')  # prevent user creation
+        author = new_test_user(self.env, login='author', name='author', groups='base.group_user')
+        peer = new_test_user(self.env, login='peer', name='peer', groups='base.group_user')
+        other = new_test_user(self.env, login='other', name='other', groups='base.group_user')
+        admin = new_test_user(self.env, login='rbadmin', name='rbadmin', groups='base.group_user,runbot.group_runbot_admin')
+        error = self.BuildError.create({})
+
+        note = self._post_investigation_note(error, author, 'the cache is stale')
+        self.assertEqual(note.state, 'unverified')
+
+        my_note = note.with_user(author)
+        self.assertFalse(my_note.can_vouch)
+        with self.assertRaises(UserError):
+            my_note.action_vouch()
+
+        peer_note = note.with_user(peer)
+        self.assertTrue(peer_note.can_vouch)
+        peer_note.action_vouch()
+        self.assertEqual(note.state, 'confirmed')
+        self.assertEqual(note.voucher_ids, peer)
+        self.assertEqual(note.voucher_count, 1)
+        with self.assertRaises(UserError):  # vouching twice
+            peer_note.action_vouch()
+
+        note.with_user(other).action_vouch()
+        self.assertEqual(note.voucher_ids, peer | other)
+        self.assertEqual(note.voucher_count, 2)
+
+        peer_note.action_unvouch()
+        self.assertEqual(note.voucher_ids, other)
+        self.assertEqual(note.state, 'confirmed')
+        with self.assertRaises(UserError):  # only my own vouch can be removed
+            peer_note.action_unvouch()
+        note.with_user(other).action_unvouch()
+        self.assertEqual(note.state, 'unverified')
+
+        # only the author or a runbot admin retracts
+        self.assertFalse(peer_note.can_retract)
+        with self.assertRaises(UserError):
+            peer_note.action_retract()
+        peer_note.action_vouch()
+        my_note.action_retract()
+        self.assertFalse(note.active)
+        self.assertEqual(note.state, 'confirmed', 'retracting does not change the status, it is a separate property')
+        self.assertNotIn(note, error.investigation_ids, 'retracted notes are hidden from the investigation notes')
+        self.assertNotIn(note.id, error.read(['investigation_ids'])[0]['investigation_ids'], 'also for the web client, which reads x2many fields without active_test')
+        self.assertIn(note.mail_message_id, error.message_ids, 'but the original message is kept in the chatter')
+        with self.assertRaises(UserError):  # nothing to vouch for anymore
+            note.with_user(other).action_vouch()
+        with self.assertRaises(UserError):  # already retracted
+            my_note.action_retract()
+
+        evidence = error.message_ids.filtered(lambda m: 'Retracted investigation note' in (m.body or ''))
+        self.assertEqual(len(evidence), 1)
+        self.assertIn(author.name, evidence.body)
+        self.assertIn('the cache is stale', evidence.body)
+
+        other_note = self._post_investigation_note(error, author, 'second explanation')
+        self.assertTrue(other_note.with_user(admin).can_retract)
+        other_note.with_user(admin).action_retract()
+        self.assertFalse(other_note.active)
+        self.assertFalse(error.investigation_ids)
 
     def test_build_error_project_acl(self):
         self.stop_patcher('isfile')  # prevent user creation
