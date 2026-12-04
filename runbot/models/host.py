@@ -49,7 +49,11 @@ class Host(models.Model):
     build_ids = fields.One2many('runbot.build', compute='_compute_build_ids')
 
     paused = fields.Boolean('Paused', help='Host will stop scheduling while paused', tracking=True)
-    profile = fields.Boolean('Profile', help='Enable profiling on this host')
+    profile_count = fields.Integer('Profile loops', help='Number of loop turns to profile on this host, decremented after each saved profile')
+    profile_sql = fields.Boolean('Profile SQL', default=True, help='Collect SQL queries when profiling')
+    profile_async = fields.Boolean('Profile async', default=True, help='Collect async stack samples when profiling')
+    profile_async_interval = fields.Float('Profile async interval', digits=(16, 4), default=0.01, help='Interval in seconds between two async stack samples when profiling')
+    profile_min_loop_time = fields.Float('Profile min loop time', help='Loop turns faster than this (in seconds) are not saved and do not consume a profile loop')
 
     is_leader = fields.Boolean('Is leader', help='This host is the leader of the cluster', default=False)
     is_builder = fields.Boolean('Is builder', help='This host is a builder of the cluster', default=True)
@@ -67,6 +71,11 @@ class Host(models.Model):
     disk_size = fields.Integer('Disk Size (GiB)', help="Runbot Partition Size", default=0)
     disk_used = fields.Integer('Disk Used (GiB)', help="Runbot Partition Used Space", default=0)
     disk_usage = fields.Char('Disk Usage', compute='_compute_disk_usage')
+
+    _profile_async_interval_min = models.Constraint(
+        'CHECK (profile_async_interval >= 0.001)',
+        "The profile async interval must be at least 0.001s",
+    )
 
     def _compute_nb(self):
         # Array of tuple (host, state, count)
