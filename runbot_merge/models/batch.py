@@ -93,6 +93,16 @@ class Batch(models.Model):
         ('priority', "Priority"),
         ('alone', "Alone"),
     ], default='default', group_operator=None, required=True, tracking=True)
+    fw_priority = EnumSelection([
+        ('nice', "Nice"),
+        ('default', "Default"),
+        ('priority', "Priority"),
+        ('alone', "Alone"),
+    ], store=True, compute='_compute_fw_priority',
+        help="Staging priority for forward-ports of this batch, by default"
+             " batches inherit their parent's priority, unless `fw_nice` is set"
+             " on the project then the initial forward-port is lowered to nice."
+    )
 
     blocked = fields.Char(store=True, compute="_compute_blocked", tracking=True)
     unblocked_at = fields.Datetime(store=True, compute="_compute_blocked", tracking=True)
@@ -119,7 +129,7 @@ class Batch(models.Model):
             source_id, _sep, _rest = b.parent_path.partition('/')
             b.source = self.browse(int(source_id))
 
-    def descendants(self, include_self: bool = False) -> Iterator[Batch]:
+    def descendants(self, include_self: bool = False) -> Batch:
         # in DB both will prefix-match on the literal prefix then apply a
         # trivial filter (even though the filter is technically unnecessary for
         # the first form), doing it like this means we don't have to `- self`
@@ -141,8 +151,8 @@ class Batch(models.Model):
         for batch in self:
             sid = next(iter(batch.parent_path.split('/', 1)))
             batch.genealogy_ids = self \
-                .with_context(active_test=False)\
-                .search([("parent_path", "=like", f"{sid}/%")], order="parent_path")\
+                .with_context(active_test=False) \
+                .search([("parent_path", "=like", f"{sid}/%")], order="parent_path")
 
     def _auto_init(self):
         super()._auto_init()
@@ -424,10 +434,7 @@ class Batch(models.Model):
         new_batch = new_batch.batch_id
         new_batch.parent_id = self
         new_batch.fw_policy = self.fw_policy
-        if not self.parent_id and proj.fw_nice and self.priority == 'default' :
-            new_batch.priority = 'nice'
-        else:
-            new_batch.priority = self.priority
+        new_batch.priority = self.fw_priority
         # try to schedule followup
         new_batch._schedule_fp_followup()
         return new_batch
@@ -582,3 +589,11 @@ class Batch(models.Model):
             lambda b: not (b.prs or (b.parent_id - self) or (self.search([('parent_id', '=', b.id)]) - self))
         )
         return super(Batch, unlinkable).unlink()
+
+    @api.depends('priority', 'parent_id', 'target.project_id.fw_nice')
+    def _compute_fw_priority(self):
+        for batch in self:
+            if not batch.parent_id and batch.priority == 'default' and batch.target.project_id.fw_nice:
+                batch.fw_priority = 'nice'
+            else:
+                batch.fw_priority = batch.priority

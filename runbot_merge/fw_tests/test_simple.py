@@ -1070,6 +1070,64 @@ def test_fw_nice(env, config, users, make_basic):
     _, _, pr2_id = env["runbot_merge.pull_requests"].search([], order="number asc")
     assert pr2_id.batch_id.priority == 'default'
 
+def test_fw_priority(env, config, users, make_basic):
+    # allow anyone to set fw-priority, easier
+    for p in ('none', 'keep'):
+        env.ref(f"runbot_merge.priority-fw-{p}").predicate = False
+    prod, _ = make_basic()
+    with prod:
+        [c] = prod.make_commits("a", Commit("p", tree={"x": "0"}), ref="heads/earl")
+        pr0 = prod.make_pr(target="a", head="earl")
+        prod.post_status(c, "success")
+    env.run_crons()
+
+    batch0 = to_pr(env, pr0).batch_id
+    assert batch0.fw_priority == 'default'
+
+    batch0.fw_priority = 'priority'
+    assert batch0.fw_priority == 'priority'
+    with prod:
+        pr0.post_comment('hansen fw-priority=none')
+    assert batch0.fw_priority == 'default'
+
+    batch0.fw_priority = 'priority'
+    with prod:
+        pr0.post_comment('hansen fw-priority=keep')
+    assert batch0.fw_priority == 'default'
+
+    env['runbot_merge.project'].search([]).fw_nice = True
+    assert batch0.fw_priority == 'nice'
+    batch0.fw_priority = 'priority'
+    with prod:
+        pr0.post_comment('hansen fw-priority=none')
+    assert batch0.fw_priority == 'nice'
+    with prod:
+        pr0.post_comment('hansen fw-priority=keep')
+    assert batch0.fw_priority == 'default'
+
+    with prod:
+        pr0.post_comment("hansen r+", config["role_reviewer"]["token"])
+    env.run_crons()
+    with prod:
+        prod.post_status('staging.a', 'success')
+    env.run_crons()
+    batch1 = env["runbot_merge.batch"].search([('parent_id', '=', batch0.id)])
+    with prod:
+        prod.post_status(batch1.prs.head, "success")
+    env.run_crons()
+    batch2 = env["runbot_merge.batch"].search([('parent_id', '=', batch1.id)])
+
+    assert batch1.priority == 'default'
+    assert batch2.priority == 'default'
+
+    with prod:
+        pr0.post_comment('hansen fw-priority=none')
+    assert batch1.priority == 'nice'
+    assert batch2.priority == 'nice'
+    assert (batch0 | batch1 | batch2).mapped('priority') == ['default', 'nice', 'nice']
+    assert (batch0 | batch1 | batch2).mapped('fw_priority') == ['nice', 'nice', 'nice']
+
+
 class TestClosing:
     def test_closing_before_fp(self, env, config, users, make_basic, botname):
         """ Closing a PR should preclude its forward port

@@ -76,12 +76,12 @@
     </record>
     <record id="priority-nice" model="runbot_merge.acls">
         <field name="command">Priority.NICE</field>
-        <field name="predicate">rel.is_admin</field>
+        <field name="predicate">rel.is_author or rel.source_author</field>
         <field name="effect">add</field>
     </record>
     <record id="priority-default" model="runbot_merge.acls">
         <field name="command">Priority.DEFAULT</field>
-        <field name="predicate">rel.is_admin</field>
+        <field name="predicate">rel.is_admin or rel.is_employee</field>
         <field name="effect">add</field>
     </record>
     <record id="priority-priority" model="runbot_merge.acls">
@@ -91,6 +91,36 @@
     </record>
     <record id="priority-alone" model="runbot_merge.acls">
         <field name="command">Priority.ALONE</field>
+        <field name="predicate">rel.is_admin</field>
+        <field name="effect">add</field>
+    </record>
+    <record id="priority-fw-none" model="runbot_merge.acls">
+        <field name="command">FwPriority.NONE</field>
+        <field name="predicate">rel.is_author or rel.source_author or rel.is_employee</field>
+        <field name="effect">add</field>
+    </record>
+    <record id="priority-fw-keep" model="runbot_merge.acls">
+        <field name="command">FwPriority.KEEP</field>
+        <field name="predicate">rel.is_author or rel.source_author or rel.is_employee</field>
+        <field name="effect">add</field>
+    </record>
+    <record id="priority-fw-nice" model="runbot_merge.acls">
+        <field name="command">FwPriority.NICE</field>
+        <field name="predicate">rel.is_author or rel.source_author or rel.is_employee</field>
+        <field name="effect">add</field>
+    </record>
+    <record id="priority-fw-default" model="runbot_merge.acls">
+        <field name="command">FwPriority.DEFAULT</field>
+        <field name="predicate">rel.is_admin or rel.is_employee</field>
+        <field name="effect">add</field>
+    </record>
+    <record id="priority-fw-priority" model="runbot_merge.acls">
+        <field name="command">FwPriority.PRIORITY</field>
+        <field name="predicate">rel.is_admin</field>
+        <field name="effect">add</field>
+    </record>
+    <record id="priority-fw-alone" model="runbot_merge.acls">
+        <field name="command">FwPriority.ALONE</field>
         <field name="predicate">rel.is_admin</field>
         <field name="effect">add</field>
     </record>
@@ -135,4 +165,3 @@
         <field name="effect">add</field>
     </record>
 </odoo>
-

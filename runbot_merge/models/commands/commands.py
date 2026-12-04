@@ -198,11 +198,42 @@ class Priority(enum.Enum):
         return self.name.lower()
 
     @classmethod
-    def help(cls, _: Container[str]) -> Iterator[Tuple[str, str]]:
-        yield str(cls.NICE), "only stages the PR if there's room in the batch after `default` PRs"
-        yield str(cls.DEFAULT), "stages the PR normally"
-        yield str(cls.PRIORITY), "tries to stage this PR first, then adds `default` PRs if the staging has room"
-        yield str(cls.ALONE), "stages this PR only with other PRs of the same priority"
+    def help(cls, cmds: Container[str]) -> Iterator[Tuple[str, str]]:
+        if f'{cls.__name__}.{cls.NICE.name}' in cmds:
+            yield str(cls.NICE), "only stages the PR if there's room in the batch after `default` PRs"
+        if f'{cls.__name__}.{cls.DEFAULT.name}' in cmds:
+            yield str(cls.DEFAULT), "stages the PR normally"
+        if f'{cls.__name__}.{cls.PRIORITY.name}' in cmds:
+            yield str(cls.PRIORITY), "tries to stage this PR first, then adds `default` PRs if the staging has room"
+        if f'{cls.__name__}.{cls.ALONE.name}' in cmds:
+            yield str(cls.ALONE), "stages this PR only with other PRs of the same priority"
+
+
+class FwPriority(enum.Enum):
+    NONE = enum.auto()
+    KEEP = enum.auto()
+    NICE = enum.auto()
+    DEFAULT = enum.auto()
+    PRIORITY = enum.auto()
+    ALONE = enum.auto()
+
+    def __str__(self) -> str:
+        return f'fw-priority={self.name.lower()}'
+
+    @classmethod
+    def help(cls, cmds: Container[str]) -> Iterator[Tuple[str, str]]:
+        if f'{cls.__name__}.{cls.NONE.name}' in cmds:
+            yield str(cls.NONE), "resets to the project's configuration"
+        if f'{cls.__name__}.{cls.KEEP.name}' in cmds:
+            yield str(cls.KEEP), "forces the FW to have the same priority as its parent"
+        if f'{cls.__name__}.{cls.NICE.name}' in cmds:
+            yield str(cls.NICE), "sets the FW to only if there's room in the batch after `default` PRs"
+        if f'{cls.__name__}.{cls.DEFAULT.name}' in cmds:
+            yield str(cls.DEFAULT), "stages the FW normally"
+        if f'{cls.__name__}.{cls.PRIORITY.name}' in cmds:
+            yield str(cls.PRIORITY), "tries to stage the FW first, then adds `default` PRs if the staging has room"
+        if f'{cls.__name__}.{cls.ALONE.name}' in cmds:
+            yield str(cls.ALONE), "stages this FW only with other PRs of the same priority"
 
 
 class CancelStaging:
@@ -322,6 +353,7 @@ Command = Union[
 
     Reset,
     Priority,
+    FwPriority,
     SkipChecks,
     CancelStaging,
 
@@ -456,6 +488,14 @@ class Parser:
             return FW[f.upper()]
         except KeyError:
             raise CommandError(f"unknown fw configuration {f or None!r}") from None
+
+    def parse_fw_priority(self) -> FwPriority:
+        self.assert_next('=')
+        f = next(self.it, "")
+        try:
+            return FwPriority[f.upper()]
+        except KeyError:
+            raise CommandError(f"unknown fw priority {f or None!r}") from None
 
     def parse_ignore(self) -> Limit:
         return Limit(None)

@@ -1012,6 +1012,19 @@ For your own safety I've ignored *everything in your entire comment*.
                     delegates.write({'delegate_reviewer': [(4, self.id, 0)]})
                 case commands.Priority():
                     self.batch_id.priority = str(command)
+                case commands.FwPriority() as cmd:
+                    batch = self.batch_id
+                    match cmd:
+                        case commands.FwPriority.NONE:
+                            self.env.add_to_compute(batch._fields['fw_priority'], batch)
+                            batch.descendants().priority = batch.fw_priority
+                        case commands.FwPriority.KEEP:
+                            batch.fw_priority = batch.priority
+                            batch.descendants().priority = batch.priority
+                        case rest:
+                            batch.fw_priority = rest
+                            batch.descendants().priority = rest
+
                 case commands.SkipChecks():
                     self.batch_id.skipchecks = True
                     self.reviewed_by = author

@@ -277,6 +277,12 @@ Currently available commands:
 |`default`|stages the PR normally|
 |`priority`|tries to stage this PR first, then adds `default` PRs if the staging has room|
 |`alone`|stages this PR only with other PRs of the same priority|
+|`fw-priority=none`|resets to the project&#39;s configuration|
+|`fw-priority=keep`|forces the FW to have the same priority as its parent|
+|`fw-priority=nice`|sets the FW to only if there&#39;s room in the batch after `default` PRs|
+|`fw-priority=default`|stages the FW normally|
+|`fw-priority=priority`|tries to stage the FW first, then adds `default` PRs if the staging has room|
+|`fw-priority=alone`|stages this FW only with other PRs of the same priority|
 |`cancel=staging`|automatically cancels the current staging when this PR becomes ready|
 |`check`|fetches or refreshes PR metadata, resets mergebot state|
 |`remindme:<branch>=<message>`|When the PR gets forward-ported to &lt;branch&gt;, ping you with &lt;message&gt;. &lt;message&gt; can be quoted if it needs spaces.|
