@@ -1,5 +1,6 @@
 import contextlib
 import logging
+from datetime import timedelta
 
 import psycopg2.extensions
 from passlib.context import CryptContext
@@ -86,6 +87,35 @@ class HostMaintenanceScript(models.Model):
             if script.interval_minutes <= 0:
                 raise ValidationError('The interval must be strictly positive')
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        res = super().create(vals_list)
+        self.env.registry.clear_cache()
+        return res
+
+    def write(self, values):
+        res = super().write(values)
+        self.env.registry.clear_cache()
+        return res
+
+    def unlink(self):
+        res = super().unlink()
+        self.env.registry.clear_cache()
+        return res
+
+    @tools.ormcache('host_id')
+    def _get_schedule(self, host_id):
+        """Return ((script_id, next_run), ...) for the active scripts of the host.
+        next_run is False if the script never ran on the host.
+        Cleared when a script or a state is modified."""
+        scripts = self.search(['|', ('host_ids', '=', False), ('host_ids', 'in', [host_id])])
+        states = self.env['runbot.host.maintenance.script.state'].search([('host_id', '=', host_id), ('script_id', 'in', scripts.ids)])
+        last_runs = {state.script_id.id: state.last_run for state in states}
+        return tuple(
+            (script.id, last_runs[script.id] + timedelta(minutes=script.interval_minutes) if last_runs.get(script.id) else False)
+            for script in scripts
+        )
+
     def _make_python_ctx(self, host, get_db_cursor):
         return {
             'env': host.env,
@@ -135,3 +165,20 @@ class HostMaintenanceScriptState(models.Model):
         'unique (script_id,host_id)',
         "Only one state per script and host",
     )
+
+    # the states are part of HostMaintenanceScript._get_schedule
+    @api.model_create_multi
+    def create(self, vals_list):
+        res = super().create(vals_list)
+        self.env.registry.clear_cache()
+        return res
+
+    def write(self, values):
+        res = super().write(values)
+        self.env.registry.clear_cache()
+        return res
+
+    def unlink(self):
+        res = super().unlink()
+        self.env.registry.clear_cache()
+        return res
