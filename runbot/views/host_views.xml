@@ -28,7 +28,11 @@
                         <field name="nb_run_slot"/>
                         <field name="last_exception" readonly='1'/>
                         <field name="exception_count" readonly='1'/>
-                        <field name="profile"/>
+                        <field name="profile_count"/>
+                        <field name="profile_sql"/>
+                        <field name="profile_async"/>
+                        <field name="profile_async_interval" invisible="not profile_async"/>
+                        <field name="profile_min_loop_time"/>
                     </group>
                     <notebook>
                         <page string="Messages">

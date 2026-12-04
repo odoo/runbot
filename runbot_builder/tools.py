@@ -46,7 +46,6 @@ class RunbotClient():
 
     def main_loop(self):
         from odoo import fields
-        from odoo.tools.profiler import Profiler
         from odoo.tools.misc import str2bool  # ruff: ignore[import-outside-top-level]
         self.on_start()
         signal.signal(signal.SIGINT, self.signal_handler)
@@ -80,8 +79,8 @@ class RunbotClient():
                         return
                     continue
                 start = time.time()
-                context_manager = Profiler(db=self.env.cr.dbname) if self.host.profile else nullcontext()
-                with context_manager:
+                profiler = self._get_profiler()
+                with profiler or nullcontext():
                     self.host.last_start_loop = fields.Datetime.now()
                     try:
                         self.host.disk_used = round(self.host._get_disk_usage().used / 1024**3)
@@ -95,12 +94,18 @@ class RunbotClient():
                     else:
                         sleep_time = self.loop_turn()
                     self.count += 1
+                    loop_time = time.time() - start
+                    if profiler:
+                        if loop_time < self.host.profile_min_loop_time:
+                            profiler.db = None  # don't save this profile
+                        else:
+                            self.host.profile_count -= 1
                     self.host.last_end_loop = fields.Datetime.now()
                     self.env.cr.commit()
                     self.env.clear()
                     _logger.info('Work done in %.2fs and %s queries%s', time.time() - start, self.env.cr.sql_log_count - previous_queries, self._gc_progress())
                     previous_queries = self.env.cr.sql_log_count
-                    self.sleep(sleep_time)
+                self.sleep(sleep_time)
             except Exception:
                 _logger.exception('Builder main loop failed')
                 self.env.cr.rollback()
@@ -108,6 +113,21 @@ class RunbotClient():
                 self.sleep(10)
             if self.ask_interrupt.is_set():
                 return
+
+    def _get_profiler(self):
+        from odoo.tools.profiler import Profiler  # ruff: ignore[import-outside-top-level]
+        if self.host.profile_count <= 0:
+            return None
+        collectors = []
+        params = {}
+        if self.host.profile_sql:
+            collectors.append('sql')
+        if self.host.profile_async:
+            collectors.append('traces_async')
+            params['traces_async_interval'] = self.host.profile_async_interval
+        if not collectors:
+            return None
+        return Profiler(collectors=collectors, db=self.env.cr.dbname, params=params)
 
     def loop_turn(self):
         raise NotImplementedError()
