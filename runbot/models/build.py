@@ -1890,7 +1890,8 @@ class BuildResult(models.Model):
                 if build.params_id.used_custom_trigger:
                     ci_context += " (custom)"
                     desc = "This build used custom config. Remove custom trigger to restore default ci"
-                if build.params_id.config_id == build.trigger_id.light_config_id:
+                is_light = build.params_id.config_id == build.trigger_id.light_config_id
+                if is_light:
                     ci_context += " (light)"
                     desc = "This build used a light config. Enable default build configuration to restore default ci"
                 if build.global_result in ('ko', 'warn'):
@@ -1912,33 +1913,43 @@ class BuildResult(models.Model):
                     if (trigger.ci_send_all or (commit.repo_id in trigger.repo_ids)):
                         repo_ids_to_notify[commit.repo_id.id] = commit.tree_hash
 
+                # Only send the status if no other build will send one for the same trigger in the last batch of the bundle
+                # (killed builds, outdated commits, ...). The last batch may not be linked to this build yet (waiting for
+                # other triggers) but will link it if its slot has the same params. Without any slot, it is most likely preparing:
+                # it may link this build (send to avoid a race with the linking), or create a new one that will send its own
+                # status (only a pending may be missed).
                 batches = build.slot_ids.batch_id
-                # not sure for this part: only send status if batch is the last_batch. Will avoid to send useless status, status of killed builds, ....
-                # we could have a special case if the last_batch is preparing and the new build is linked to the one that just sent a status,
-                # but we send the status when linking a build and it should be enough for this corner case. If the build is not linked, the result
-                # is not relevant.
-                # one problem is that we may not have a status for a commit that is not in the last batch, mainly problematic for sticky
+                status_batches = batches.filtered(lambda b: b.bundle_id.sticky)
+                light_superseded_batches = self.env['runbot.batch']
+                for batch in batches - status_batches:
+                    newer_slots = batch.bundle_id.last_batch.slot_ids.filtered(lambda s: s.trigger_id == trigger and (
+                        s.build_id != build and (s.build_id or s.params_id != build.params_id)))
+                    if not newer_slots:
+                        status_batches |= batch
+                    elif is_light and not newer_slots.filtered(lambda s: s.params_id.config_id == trigger.light_config_id):
+                        # replaced by a non light build, the light status cannot be removed from the commit, mark it as successful
+                        light_superseded_batches |= batch
+                    else:
+                        _logger.info("skipping github status for batch %s, superseded by a newer build in the last batch", batch.id)
 
-                last_batches = batches.bundle_id.last_batch
-                sticky_batches = batches.filtered(lambda b: b.bundle_id.sticky)
-                if batches - last_batches:
-                    _logger.info("skipping github status for some batches %s, not the last batch", batches - last_batches)
-                batches = (batches & last_batches) | sticky_batches
-
-                batches = batches.sorted(lambda b: (b.bundle_id.sticky, b.id))
-
-                for batch in batches:
+                def add_batch_commits(batch, state, desc):
                     for commit_link in batch.commit_link_ids:
                         commit = commit_link.commit_id
                         repo = commit.repo_id
                         original_tree_hash = repo_ids_to_notify.get(repo.id)
                         if original_tree_hash and 'base_' not in commit_link.match_type:
                             if commit.tree_hash != original_tree_hash:
-                                _logger.warning("commit for repo %s in batch %s (%s) does not match build %s treehash (%s), something strange happened", repo.id, batch.id, commit.tree_hash, self.id, original_tree_hash)
+                                _logger.warning("commit for repo %s in batch %s (%s) does not match build %s treehash (%s), something strange happened", repo.id, batch.id, commit.tree_hash, build.id, original_tree_hash)
                                 continue
-                            batch_per_commit[commit_link.commit_id] = batch
+                            batch_per_commit[commit] = (batch, state, desc)
 
-                for commit, batch in batch_per_commit.items():
+                for batch in light_superseded_batches.sorted('id'):
+                    add_batch_commits(batch, 'success', "This light build was superseded by a newer build")
+
+                for batch in status_batches.sorted(lambda b: (b.bundle_id.sticky, b.id)):
+                    add_batch_commits(batch, state, desc)
+
+                for commit, (batch, state, desc) in batch_per_commit.items():
                     if trigger.ci_url:
                         target_url = trigger.ci_url
                     elif batch:
