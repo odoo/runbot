@@ -254,6 +254,16 @@
               </div>
             </div>
           </div>
+          <div t-if="build_error.cause_infos" class="row">
+            <div class="col-md-12">
+              <div class="card mt-2">
+                <header class="card-header">Cause infos</header>
+                <div class="card-body">
+                  <pre class="mb-0 text-wrap" t-out="build_error.cause_infos"/>
+                </div>
+              </div>
+            </div>
+          </div>
           <div class="row">
             <div class="col-md-12">
               <div class="card mt-2 overflow-hidden">

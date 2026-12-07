@@ -89,6 +89,9 @@
                 <field name="previous_error_id" readonly="1" invisible="not previous_error_id" decoration-danger="True"/>
               </group>
               <notebook>
+                <page string="Cause infos" name="cause_infos">
+                  <field name="cause_infos" nolabel="1" placeholder="Cause of the error, investigation notes, reproduction steps, ..."/>
+                </page>
                 <page string="Builds">
                   <field name="unique_build_error_link_ids" widget="one2many" context="{'hide_linked_error': 'True'}"/>
                 </page>

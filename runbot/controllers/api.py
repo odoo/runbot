@@ -259,6 +259,7 @@ def _serialize_error(error):
         'fixing_pr_url': error.fixing_pr_url or False,
         'fixing_bundle_id': error.fixing_bundle_id.id or False,
         'fixing_commit': error.fixing_commit or False,
+        'cause_infos': error.cause_infos or False,
         'previous_error_id': error.previous_error_id.id or False,
         'versions': _serialize_error_versions(error),
         'contents': [{
