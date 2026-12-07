@@ -26,4 +26,13 @@
         <field name="state">code</field>
         <field name="code">model._gc_stats()</field>
     </record>
+
+    <record id="ir_cron_delayed_error_auto_merge" model="ir.cron">
+        <field name="name">Delayed Error Auto Merge</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="model_id" ref="model_runbot_build_error_merge"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_delayed_auto_merge()</field>
+    </record>
 </odoo>
