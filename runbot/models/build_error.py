@@ -960,7 +960,7 @@ class BuildErrorContent(models.Model):
 
     @transactioncache
     def _get_error_auto_merge(self):
-        return self.env['runbot.build.error.merge'].search([('auto_merge', '=', True), ('active', '=', True)])
+        return self.env['runbot.build.error.merge'].search([('auto_merge', '=', True), ('auto_merge_delay', '=', 0), ('active', '=', True)])
 
     @api.model_create_multi
     def create(self, vals_list):
