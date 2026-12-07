@@ -1214,7 +1214,10 @@ class BuildErrorContent(models.Model):
                 changed_fingerprints.add(build_error_content.fingerprint)
 
         # merge identical errors
-        errors_content_by_fingerprint = self.env['runbot.build.error.content'].search([('fingerprint', 'in', list(changed_fingerprints))])
+        errors_content_by_fingerprint = self.env['runbot.build.error.content'].search([
+            ('fingerprint', 'in', list(changed_fingerprints)),
+            ('error_id.active', '=', True),
+        ])
         to_merge = []
         for fingerprint in changed_fingerprints:
             errors_with_fingerprint = errors_content_by_fingerprint.filtered(lambda error_content: error_content.fingerprint == fingerprint)
