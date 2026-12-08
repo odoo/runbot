@@ -32,8 +32,9 @@
           </tr>
         </thead>
         <t t-foreach="build_errors" t-as="build_error">
+          <t t-set="pr_merged" t-value="build_error.fixing_pr_id and not build_error.fixing_pr_alive"/>
           <tbody class="table-group-divider table-group-hidden">
-            <tr>
+            <tr t-att-class="('bg-warning-subtle' if pr_merged else 'bg-danger-subtle') if build_error.test_tags else 'bg-success-subtle' if pr_merged else None">
               <td t-out="build_error.last_seen_date" t-options='{"widget": "datetime"}'/>
               <th>
                 <a t-attf-href="/runbot/error/{{build_error.id}}"><code t-out="build_error.name"/></a>
