@@ -142,6 +142,15 @@ dialog.modal {
 	--bs-btn-disabled-bg: var(--bs-btn-hover-bg);
 }
 
+#top_menu .nav-link {
+	border-radius: var(--bs-border-radius);
+
+	&:hover,
+	&:focus-visible {
+		background-color: var(--bs-secondary-bg);
+	}
+}
+
 .build_logs > .table tr:last-child > * {
 	border-bottom-width: 0; /* the card border is enough */
 }

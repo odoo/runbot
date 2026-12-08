@@ -70,12 +70,8 @@
                                                 <li class="nav-item" t-if="out_of_sync_docker_files or in_error_docker_files">
                                                     <a class="nav-link" href="/odoo/docker">
                                                         <i class="fa fa-warning"/>
-                                                        <t t-if="in_error_docker_files">
-                                                            <span class="text-danger" t-esc="len(in_error_docker_files)" title="In error docker files"/>
-                                                        </t>
-                                                        <t t-if="out_of_sync_docker_files">
-                                                            <span class="text-warning" t-esc="len(out_of_sync_docker_files)" title="Out of sync docker files"/>
-                                                        </t>
+                                                        <span class="badge text-bg-danger" t-if="in_error_docker_files" t-out="len(in_error_docker_files)" t-attf-title="{{len(in_error_docker_files)}} {{'Dockerfile' if len(in_error_docker_files) == 1 else 'Dockerfiles'}} in error"/>
+                                                        <span class="badge text-bg-warning" t-if="out_of_sync_docker_files" t-out="len(out_of_sync_docker_files)" t-attf-title="{{len(out_of_sync_docker_files)}} {{'Dockerfile' if len(out_of_sync_docker_files) == 1 else 'Dockerfiles'}} out of sync"/>
                                                     </a>
                                                 </li>
                                             </t>
@@ -259,28 +255,24 @@
         </template>
 
         <template id="runbot.build_errors_link">
-            <t t-set="nb_assigned_errors" t-value="env['runbot.build.error'].sudo().search_count([('responsible', '=', user_id.id)])"/>
-            <t t-set="nb_team_errors" t-value="env['runbot.build.error'].sudo().search_count([('responsible', '=', False), ('team_id', 'in', user_id.runbot_team_ids.ids)])"/>
-            <t t-if="nb_assigned_errors">
+            <t t-set="BuildError" t-value="env['runbot.build.error'].sudo()"/>
+            <t t-set="green_domain" t-value="[('fixing_pr_id', '!=', False), ('fixing_pr_id.alive', '=', False), ('test_tags', '=', False)]"/>
+            <t t-set="nb_green_errors" t-value="BuildError.search_count([('responsible', '=', user_id.id)] + green_domain)"/>
+            <t t-set="nb_assigned_errors" t-value="BuildError.search_count([('responsible', '=', user_id.id)]) - nb_green_errors"/>
+            <t t-set="nb_team_errors" t-value="BuildError.search_count([('responsible', '=', False), ('team_id', 'in', user_id.runbot_team_ids.ids)])"/>
+            <t t-if="nb_assigned_errors or nb_team_errors or nb_green_errors">
                 <li class="nav-item">
-                    <a href="/runbot/errors" class="nav-link text-danger" t-attf-title="You have {{nb_assigned_errors}} random bug assigned">
+                    <a href="/runbot/errors" class="nav-link">
                         <i class="fa fa-bug"/>
-                        <t t-out="nb_assigned_errors"/>
-                        <span class="text-warning" t-if="nb_team_errors">+<t t-out="nb_team_errors"/></span>
+                        <span class="badge text-bg-danger" t-if="nb_assigned_errors" t-attf-title="You have {{nb_assigned_errors}} assigned {{'error' if nb_assigned_errors == 1 else 'errors'}}" t-out="nb_assigned_errors"/>
+                        <span class="badge text-bg-success" t-if="nb_green_errors" t-attf-title="You have {{nb_green_errors}} assigned {{'error' if nb_green_errors == 1 else 'errors'}} with a closed fixing PR" t-out="nb_green_errors"/>
+                        <span class="badge text-bg-warning" t-if="nb_team_errors" t-attf-title="Your team has {{nb_team_errors}} unassigned {{'error' if nb_team_errors == 1 else 'errors'}}" t-out="nb_team_errors"/>
                     </a>
                 </li>
             </t>
-            <t t-elif="nb_team_errors">
+            <t t-elif="BuildError.search_count([])">
                 <li class="nav-item">
-                    <a href="/runbot/errors" class="nav-link text-warning" t-attf-title="Your team has {{nb_team_errors}} random bug assigned">
-                        <i class="fa fa-bug"/>
-                        <t t-out="nb_team_errors"/>
-                    </a>
-                </li>
-            </t>
-            <t t-elif="env['runbot.build.error'].sudo().search_count([])">
-                <li class="nav-item">
-                    <a href="/runbot/errors" class="nav-link" title="Random Bugs"><i class="fa fa-bug"/></a>
+                    <a href="/runbot/errors" class="nav-link" title="Errors"><i class="fa fa-bug"/></a>
                 </li>
             </t>
         </template>
