@@ -282,7 +282,7 @@ class RunbotApi(Controller):
         with file_open('runbot/documentation/api.md') as f:
             return Response(f.read(), status=200, mimetype='text/plain')
 
-    @route(['/runbot/api/build/<string:ids>'], type='http', auth='public', methods=['GET'], sitemap=False)
+    @route(['/runbot/api/build/<string:ids>', '/runbot/api/batch/<int:_batch>/build/<string:ids>'], type='http', auth='public', methods=['GET'], sitemap=False)
     def api_build(self, ids, depth=1, logs='errors', **kwargs):
         build_ids = [int(build_id) for build_id in ids.split(',')]
         _check_max_records(len(build_ids))
