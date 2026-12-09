@@ -2374,6 +2374,8 @@ For your own safety I've ignored *everything in your entire comment*.
         r = git.get_local(self.repository).stdout().check(True)
         target_head = self._diff_head(r)
 
+        if paths and paths[0] != '--':
+            paths = ('--', *paths)
         return r.text().diff_tree(
             '--patch',
             '--merge-base', target_head, self.head,
