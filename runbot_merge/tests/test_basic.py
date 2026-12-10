@@ -152,9 +152,6 @@ for record in self:
     env.run_crons()
     assert pr.comments == [(botname, seen(env, pr))]
     sts = repo.statuses(pr_head)
-    assert sts.keys() == {'mergebot'}
-    assert sts['mergebot']['state'] == 'failure'
-    assert sts['mergebot']['description'] == 'Waiting for statuses. Waiting for approval.'
     assert ast.literal_eval(pr_id.x_paths) == [
         (None, 'a'),
         (None, 'b'),
@@ -202,12 +199,8 @@ index $$
     env.run_crons()
     assert pr_id.state == 'validated'
     sts = repo.statuses(pr_head)
-    if status_mode == 'runbot':  # "runbot" does not set commit statuses
-        assert sts.keys() == {'mergebot'}
-    else:
-        assert sts.keys() == {'mergebot', 'legal/cla', 'ci/runbot'}
-    assert sts['mergebot']['state'] == 'failure'
-    assert sts['mergebot']['description'] == 'Waiting for approval.'
+    if status_mode != 'runbot':  # "runbot" does not set commit statuses
+        assert sts.keys() == {'legal/cla', 'ci/runbot'}
 
     s = pr_page(page, pr).cssselect('.alert-info > ul > li')
     assert [it.get('class') for it in s] == ['fail', 'fail', 'ok'],\
@@ -219,12 +212,9 @@ index $$
     assert statuses == [('legal/cla', 'ok'), ('ci/runbot', 'ok')]
 
     with repo:
-        pr.post_comment('hansen r+ rebase-merge', config['role_reviewer']['token'])
+        pr.post_comment('hansen rebase-merge r+', config['role_reviewer']['token'])
     assert 'ready' == pr_id.state
     env.run_crons()
-    sts = repo.statuses(pr_head)
-    assert sts['mergebot']['state'] == 'success'
-    assert sts['mergebot']['description'] == 'Ready.'
 
     # can't check labels here as running the cron will stage it
     env.run_crons()
@@ -3051,27 +3041,16 @@ class TestUnknownPR:
         env.run_crons()
         assert not Fetch.search([('repository', '=', repo.name), ('number', '=', prx.number)])
 
-        expected_statuses = {
-            'mergebot': {
-                'state': 'failure',
-                'target_url': pr_url,
-                'updated_at': matches("$$"),
+        if status_mode != 'runbot':
+            c = env['runbot_merge.commit'].search([('sha', '=', prx.head)])
+            assert json.loads(c.statuses) == {
+                'default': {
+                    'state': 'success',
+                    'target_url': 'http://example.org/wheee',
+                    'description': None,
+                    'updated_at': matches("$$"),
+                },
             }
-        }
-        if status_mode == 'runbot':
-            expected_statuses['mergebot']['description'] \
-                = "Waiting for statuses. Waiting for approval."
-        else:
-            expected_statuses['mergebot']['description'] \
-                = "Waiting for approval."
-            expected_statuses['default'] = {
-                'state': 'success',
-                'target_url': 'http://example.org/wheee',
-                'description': None,
-                'updated_at': matches("$$"),
-            }
-        c = env['runbot_merge.commit'].search([('sha', '=', prx.head)])
-        assert json.loads(c.statuses) == expected_statuses
         assert prx.comments == [
             (botname, seen(env, prx)),
             (users['reviewer'], 'hansen r+'),

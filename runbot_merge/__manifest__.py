@@ -7,9 +7,11 @@
         'security/ir.model.access.csv',
         'models/crons/ir.model.access.csv',
 
+        'automation/pull_requests.xml',
         'data/merge_cron.xml',
         'models/crons/cleanup_scratch_branches.xml',
         'data/runbot_merge.pull_requests.feedback.template.csv',
+
         'views/res_partner.xml',
         'views/base_automation.xml',
         'views/runbot_merge_project.xml',

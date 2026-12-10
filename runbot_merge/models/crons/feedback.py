@@ -16,58 +16,6 @@ if typing.TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-STATE_STATUS_MAP = {
-    'opened': ('failure', "Waiting for statuses. Waiting for approval."),
-    'approved': ('failure', "Waiting for statuses."),
-    'validated': ('failure', "Waiting for approval."),
-    'ready': ('success', "Ready."),
-    'error': ('error', "PR is in error."),
-}
-
-class Status(models.Model):
-    """Queue of PRs to update the status of
-    """
-    _name = 'runbot_merge.pull_requests.status'
-    _description = "Queue of PRs to update the status of"
-    _inherit = ['runbot_merge.queue.retryable']
-    _cron_name = 'runbot_merge.cron.pull_requests.status'
-    _logger = _logger.getChild('status')
-
-    pr_id = fields.Many2one('runbot_merge.pull_requests', index=True, ondelete='cascade')
-
-    def _process_item(self) -> None:
-        # TODO: richer description via checks API if app
-        #       - more explanations
-        #       - notify of non-state concerns e.g. merge method, draft, other PRs, ...
-        #       - maybe possible actions as buttons
-        #       - link to merge commit if state merged (easier than finding
-        #         deployment info, maybe suppress deployment?
-        # might need a more formal state machine to avoid duplicating checks...
-        pr = self.pr_id
-        state, description = STATE_STATUS_MAP.get(pr.state, (None, None))
-        gh = pr.repository.github()
-        if state is not None:
-            gh('POST', f'statuses/{pr.head}', json={
-                'context': 'mergebot',
-                'state': state,  # error, failure, pending, success
-                'description': description,
-                'target_url': pr.url,
-            })
-        if pr.state == 'merged':
-            merged_head = json.loads(pr.commits_map)['']
-            deployment = gh('POST', 'deployments', json={
-                'ref': pr.head, 'environment': 'merge',
-                'description': f"Merge {pr.display_name} into {pr.target.name}",
-                'task': 'merge',
-                'auto_merge': False,
-                'required_contexts': [],
-            }).json()
-            gh('POST', f'deployments/{deployment["id"]}/statuses', json={
-                'state': 'success',
-                'target_url': f'https://github.com/{pr.repository.name}/commit/{merged_head}',
-                'description': f"Merged {pr.display_name} in {pr.target.name} at {merged_head}"
-            })
-
 
 class Feedback(models.Model):
     """ Queue of feedback comments to send to PR users

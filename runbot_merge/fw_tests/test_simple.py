@@ -1343,6 +1343,7 @@ More info at https://github.com/odoo/odoo/wiki/Mergebot#forward-port
             pr3.post_comment('hansen r+', config['role_reviewer']['token'])
             repo.post_status(pr3.head, 'success')
         env.run_crons()
+        assert pr3_id.state == 'ready', pr3_id.batch_id.blocked
         with repo:
             repo.post_status('staging.c', 'success')
         env.run_crons()

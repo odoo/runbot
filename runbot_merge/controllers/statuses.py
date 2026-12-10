@@ -70,7 +70,7 @@ class StatusesController(Controller):
             'description': description,
             'updated_at': datetime.datetime.now().isoformat(timespec='seconds'),
         }
-        pr._validate(json.dumps(st))
         pr._track_set_log_message(f"statuses updated by runbot")
+        pr._validate(json.dumps(st))
         return request.make_json_response(None)
 

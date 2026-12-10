@@ -8,6 +8,7 @@ import pathlib
 import pprint
 import textwrap
 import time
+import typing
 import unicodedata
 from typing import Iterable, List, TypedDict, Literal
 
@@ -238,7 +239,22 @@ class GH(object):
                     _logger.warning("comment(%s#%s) failed: user likely blocked", self._repo, pr)
                     return
             raise
-        _logger.debug('comment(%s, %s, %s)', self._repo, pr, shorten(message))
+        _logger.debug('comment(%s#%s, %s)', self._repo, pr, shorten(message))
+
+    def review(self, pr: int, message: str | None, event: typing.Literal['COMMENT', 'REQUEST_CHANGES', 'APPROVE']):
+        payload = {'event': event}
+        if message is not None:
+            payload['body'] = message
+        try:
+            self('POST', f'pulls/{pr}/reviews', json=payload)
+        except requests.HTTPError as r:
+            if _is_json(r.response):
+                body = r.response.json()
+                if any(e.message == 'User is blocked' for e in (body.get('errors') or [])):
+                    _logger.warning("%s(%s#%s) failed: user likely blocked", event, self._repo, pr)
+                    return
+            raise
+        _logger.debug('%s(%s#%s, %s)', event, self._repo, pr, shorten(message) if message else '')
 
     def close(self, pr):
         self('PATCH', 'pulls/{}'.format(pr), json={'state': 'closed'})

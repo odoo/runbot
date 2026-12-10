@@ -1,0 +1,111 @@
+<odoo noupdate="1">
+    <record id="pr_create_open" model="base.automation">
+        <field name="name">PR opened</field>
+        <field name="model_id" ref="model_runbot_merge_pull_requests"/>
+        <field name="trigger">on_create</field>
+        <field name="filter_domain">[('state', '!=', 'closed')]</field>
+    </record>
+    <record id="pr_create_open_action" model="ir.actions.server">
+        <field name="name">PR opened</field>
+        <field name="base_automation_id" ref="pr_create_open"/>
+        <field name="model_id" ref="model_runbot_merge_pull_requests"/>
+        <field name="state">code</field>
+        <field name="code">
+# message = self.env.ref('runbot_merge.pr.created')._format(pr=pr)
+# pr.repository.github().review(pr.number, message, 'REQUEST_CHANGES')
+for record in records:
+    env.ref('runbot_merge.pr.created')._send(
+        repository=record.repository,
+        pull_request=record.number,
+        format_args={'pr': record},
+    )
+        </field>
+    </record>
+
+    <record id="pr_ready" model="base.automation">
+        <field name="name">PR set to ready</field>
+        <field name="model_id" ref="model_runbot_merge_pull_requests"/>
+        <field name="trigger">on_state_set</field>
+        <field name="trigger_field_ids" eval="[(4, ref('field_runbot_merge_pull_requests__state'))]"/>
+        <field name="trg_selection_field_id" ref="selection__runbot_merge_pull_requests__state__error"/>
+        <field name="filter_pre_domain">[('state', '!=', 'ready')]</field>
+        <field name="filter_domain">[('state', '=', 'ready')]</field>
+    </record>
+    <record id="pr_ready_action" model="ir.actions.server">
+        <field name="name">PR ready</field>
+        <field name="base_automation_id" ref="pr_ready"/>
+        <field name="model_id" ref="model_runbot_merge_pull_requests"/>
+        <field name="state">code</field>
+        <field name="code">
+cache = {}
+for pr in records:
+    if (gh := cache.get(pr.repository)) is None:
+        gh = cache[pr.repository] = pr.repository.github()
+    gh.review(pr.number, "", 'APPROVE')
+        </field>
+    </record>
+
+    <record id="pr_error" model="base.automation">
+        <field name="name">PR set to error</field>
+        <field name="model_id" ref="model_runbot_merge_pull_requests"/>
+        <field name="trigger">on_state_set</field>
+        <field name="trigger_field_ids" eval="[(4, ref('field_runbot_merge_pull_requests__state'))]"/>
+        <field name="trg_selection_field_id" ref="selection__runbot_merge_pull_requests__state__error"/>
+        <field name="filter_pre_domain">[('state', '!=', 'error')]</field>
+        <field name="filter_domain">[('state', '=', 'error')]</field>
+    </record>
+    <record id="pr_error_action" model="ir.actions.server">
+        <field name="name">PR error</field>
+        <field name="base_automation_id" ref="pr_error"/>
+        <field name="model_id" ref="model_runbot_merge_pull_requests"/>
+        <field name="state">code</field>
+        <field name="code">
+# msg = self.env.ref('runbot_merge.pr.staging.fail')._format(pr=pr, message=message)
+# pr.repository.github().review(pr.number, msg, 'REQUEST_CHANGES')
+for record in records:
+    # navigate to the latest staging for sure
+    staging = record.batch_id.batch_staging_ids[-1].runbot_merge_stagings_id
+    env.ref('runbot_merge.pr.staging.fail')._send(
+        repository=record.repository,
+        pull_request=record.number,
+        format_args={'pr': record, 'message': staging.reason or "&lt;unknown&gt;"},
+    )
+        </field>
+    </record>
+
+
+    <record id="pr_merged" model="base.automation">
+        <field name="name">PR set to merged</field>
+        <field name="model_id" ref="model_runbot_merge_pull_requests"/>
+        <field name="trigger">on_state_set</field>
+        <field name="trigger_field_ids" eval="[(4, ref('field_runbot_merge_pull_requests__state'))]"/>
+        <field name="trg_selection_field_id" ref="selection__runbot_merge_pull_requests__state__error"/>
+        <field name="filter_pre_domain">[('state', '!=', 'merged')]</field>
+        <field name="filter_domain">[('state', '=', 'merged')]</field>
+    </record>
+    <record id="pr_merged_action" model="ir.actions.server">
+        <field name="name">PR merged</field>
+        <field name="base_automation_id" ref="pr_merged"/>
+        <field name="model_id" ref="model_runbot_merge_pull_requests"/>
+        <field name="state">code</field>
+        <field name="code">
+cache = {}
+for pr in records:
+    if (gh := cache.get(pr.repository)) is None:
+        gh = cache[pr.repository] = pr.repository.github()
+    merged_head = json.loads(pr.commits_map)['']
+    deployment = gh('POST', 'deployments', json={
+        'ref': pr.head, 'environment': 'merge',
+        'description': f"Merge {pr.display_name} into {pr.target.name}",
+        'task': 'merge',
+        'auto_merge': False,
+        'required_contexts': [],
+    }).json()
+    gh('POST', f'deployments/{deployment["id"]}/statuses', json={
+        'state': 'success',
+        'target_url': f'https://github.com/{pr.repository.name}/commit/{merged_head}',
+        'description': f"Merged {pr.display_name} in {pr.target.name} at {merged_head}"
+    })
+        </field>
+    </record>
+</odoo>

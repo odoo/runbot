@@ -717,6 +717,7 @@ def test_ff_fail_second_step(env, project, repo_a, repo_b, config, users, botnam
     assert pr_ab_a.comments == [
         (users['reviewer'], "hansen r+"),
         (botname, seen(env, pr_ab_a)),
+        (botname, "@{user} @{reviewer} staging failed: <unknown>".format_map(users)),
     ]
 
     assert staging.message_ids[::-1].mapped(

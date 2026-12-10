@@ -29,20 +29,28 @@ class ExtendedServerActionContext(models.Model):
         return ctx
 
 
-class CrashSafeAutomation(models.Model):
+class BaseAutomation(models.Model):
     _name = 'base.automation'
     _inherit = ['mail.thread', 'base.automation']
 
     def _process(self, records, domain_post=None):
-        # duplicates callee but...
+        """Overrides base.automation to:
+
+        - make `_process` error-safe, otherwise the fucking thing completely
+          fucks up whatever triggered the automation
+        - ignore the special case of a `create` returning records which already
+          exist (get-or-create), which really confuses ba
+        """
         automation_done = self._context.get('__action_done', {})
         records_done = automation_done.get(self, records.browse())
         records -= records_done
+        if (partial := records.env.context.get('created_partial')) is not None:
+            records &= records.browse(partial)
         if not records:
             return
 
         try:
-            with self.env.cr.savepoint():
+            with self.env.cr.savepoint(flush=False):
                 super()._process(records, domain_post=domain_post)
         except Exception as e:
             # exc_info into server actions / safe_eval is useless, so just use
