@@ -20,7 +20,7 @@ class MergebotController(Controller):
 
         target = request.env["runbot_merge.branch"].sudo().search([
             ("name", "=", branch),
-            ("project_id.name", "=", project)
+            ("project_id", "=", repository_id.project_id.id)
         ])
         if not target:
             return {"error": f"Target branch {project}:{branch} not found"}
