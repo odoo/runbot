@@ -1341,6 +1341,7 @@ More info at https://github.com/odoo/odoo/wiki/Mergebot#forward-port
         # some time later, notice PR3 is open and merge it
         with repo:
             pr3.post_comment('hansen r+', config['role_reviewer']['token'])
+        with repo:
             repo.post_status(pr3.head, 'success')
         env.run_crons()
         assert pr3_id.state == 'ready', pr3_id.batch_id.blocked
