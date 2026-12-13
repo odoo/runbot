@@ -199,11 +199,14 @@ class Runbot(models.AbstractModel):
 
     def _run_maintenance_scripts(self, host):
         now = fields.Datetime.now()
-        scripts = self.env['runbot.host.maintenance.script'].search(['|', ('host_ids', '=', False), ('host_ids', 'in', host.ids)])
-        for script in scripts:
-            last_state = script.state_ids.filtered(lambda s: s.host_id == host)
-            if last_state.last_run and last_state.last_run + timedelta(minutes=script.interval_minutes) > now:
+        Script = self.env['runbot.host.maintenance.script']
+        for script_id, next_run in Script._get_schedule(host.id):
+            if next_run and next_run > now:
                 continue
+            script = Script.browse(script_id).exists()
+            if not script:
+                continue
+            last_state = script.state_ids.filtered(lambda s: s.host_id == host)
             try:
                 with self.env.cr.savepoint():
                     output = script._run_python(host)
