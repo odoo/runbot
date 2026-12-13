@@ -1,9 +1,10 @@
 import logging
+from datetime import timedelta
 
 from markupsafe import Markup
 
 from odoo import api, fields, models
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.fields import Domain
 
 _logger = logging.getLogger(__name__)
@@ -20,6 +21,7 @@ class BuildErrorMerge(models.Model):
     description = fields.Char('Description', compute='_compute_description', store=True, tracking=True)
     oneline_description = fields.Char('One Line Description', compute='_compute_description_oneline')
     auto_merge = fields.Boolean('Auto Merge', default=False)
+    auto_merge_delay = fields.Integer('Auto Merge Delay (days)', help="If set, a daily cron merges the matching groups first seen at least this number of days ago")
     matching_contents_ids = fields.One2many('runbot.build.error.content', compute='_compute_matching_contents_ids', string='Matching Contents')
 
     def web_read(self, *arg, **kwargs):
@@ -33,6 +35,12 @@ class BuildErrorMerge(models.Model):
             for result in record._get_matching_groups():
                 all_ids += result[-1]
                 record.matching_contents_ids = self.env['runbot.build.error.content'].browse(all_ids)
+
+    @api.constrains('auto_merge', 'auto_merge_delay', 'merge_filter_ids')
+    def _check_seen_hash_auto_merge(self):
+        for record in self:
+            if record.auto_merge and not record.auto_merge_delay and 'seen_hash' in record.merge_filter_ids.mapped('field_name'):
+                raise ValidationError(f"Rule {record.name} uses the seen hash: it cannot be auto merged without a delay")
 
     @api.depends('merge_filter_ids.field_name')
     def _compute_description(self):
@@ -48,6 +56,9 @@ class BuildErrorMerge(models.Model):
         domain = [('error_active', '=', True)]
         for filter in self.merge_filter_ids:
             domain = Domain.AND([domain, [(filter.field_name, '!=', False)]])
+        if self.auto_merge_delay:
+            min_date = fields.Datetime.now() - timedelta(days=self.auto_merge_delay)
+            domain = Domain.AND([domain, [('first_seen_date', '<=', min_date)]])
         groups = [merge_filter.field_name for merge_filter in self.merge_filter_ids]
         assert groups
         groups.append('project_id')  # never merge errors from different projects
@@ -102,6 +113,20 @@ class BuildErrorMerge(models.Model):
     def action_auto_merge(self):
         if not self.env.user.has_group('runbot.group_runbot_admin'):
             raise AccessError('You must be an admin to perform this action.')
+        all_error_content_ids = self._auto_merge()
+        return {
+            'type': 'ir.actions.act_window',
+            'view_mode': 'list,form',
+            'res_model': 'runbot.build.error.content',
+            'domain': [('id', 'in', all_error_content_ids)],
+            'name': 'Auto Merged Errors',
+        }
+
+    @api.model
+    def _cron_delayed_auto_merge(self):
+        self.search([('auto_merge', '=', True), ('auto_merge_delay', '>', 0)])._auto_merge()
+
+    def _auto_merge(self):
         all_error_content_ids = []
         for merge_rule in self:
             summary = []
@@ -116,14 +141,9 @@ class BuildErrorMerge(models.Model):
                 other_errors_links = Markup(', ').join([error._get_form_link() for error in other_errors])
                 desc = error_content[0].with_context(error_merge_ids=merge_rule.ids).auto_merge_descriptor
                 summary.append(Markup('Merging %s into %s for %s') % (other_errors_links, base_error._get_form_link(), desc))
-            merge_rule.message_post(body=Markup("<br/>").join(summary))
-        return {
-            'type': 'ir.actions.act_window',
-            'view_mode': 'list,form',
-            'res_model': 'runbot.build.error.content',
-            'domain': [('id', 'in', all_error_content_ids)],
-            'name': 'Auto Merged Errors',
-        }
+            if summary:
+                merge_rule.message_post(body=Markup("<br/>").join(summary))
+        return all_error_content_ids
 
 
 class BuildErrorMergeFilter(models.Model):
