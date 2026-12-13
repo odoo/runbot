@@ -139,7 +139,7 @@ class Batch(models.Model):
             if batch.state == 'ready':
                 self._start_builds()
                 if all(slot.build_id.global_state in (False, 'running', 'done') for slot in batch.slot_ids):
-                    _logger.info('Batch %s is done', self.id)
+                    _logger.info('Batch %s is done', batch.id)
                     batch._log('Batch done')
                     batch.state = 'done'
                     processed |= batch

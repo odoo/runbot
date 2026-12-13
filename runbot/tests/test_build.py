@@ -677,7 +677,44 @@ class TestBuildResult(RunbotCase):
 
         self.cr.precommit.run()
         new_status = self.env['runbot.commit.status'].search([('id', '>', current_max)], order='id')
-        self.assertEqual(new_status.mapped('state'), ['pending'])        
+        self.assertEqual(new_status.mapped('state'), ['pending'])
+
+    def test_superseded_light_status(self):
+        bundle = self.dev_bundle
+        self.trigger_addons.unlink()
+        batch = bundle._force()
+        batch._prepare()
+        self.trigger_server.ci_context = 'ci/test'
+        self.trigger_server.light_config_id = self.Config.create({'name': 'Light config'})
+        batch.commit_link_ids[0].match_type = 'head'
+        batch.commit_link_ids[0].commit_id = self.server_params.commit_link_ids[0].commit_id
+        light_params = self.server_params.copy({
+            'trigger_id': self.trigger_server.id,
+            'config_id': self.trigger_server.light_config_id.id,
+            'commit_link_ids': [(0, 0, {'commit_id': self.server_commit.id})],
+        })
+        light_build = self.Build.create({'params_id': light_params.id})
+        batch.slot_ids[0].build_id = light_build
+        light_build._prepare_github_status()  # done by _create_build when linking
+        self.cr.precommit.run()
+
+        def light_status():
+            return self.env['runbot.commit.status'].search([('context', '=', 'ci/test (light)')], order='id desc', limit=1)
+
+        self.assertEqual(light_status().state, 'pending')
+
+        # the default config is enabled, a new batch with a non light slot is created
+        new_batch = bundle._force()
+        self.env['runbot.batch.slot'].create({
+            'batch_id': new_batch.id,
+            'trigger_id': self.trigger_server.id,
+            'params_id': self.server_params.id,
+            'link_type': 'created',
+        })
+
+        light_build.write({'local_state': 'done', 'local_result': 'killed'})
+        self.cr.precommit.run()
+        self.assertEqual(light_status().state, 'success')
 
     def test_rebuild_sub_sub_build(self):
         build1 = self.Build.create({
