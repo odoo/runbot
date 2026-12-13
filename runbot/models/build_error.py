@@ -233,6 +233,7 @@ class BuildError(models.Model):
     manual_team_id = fields.Many2one('runbot.team', 'Manually assigned team')
     auto_team_id = fields.Many2one('runbot.team', 'Automatically assigned team', readonly=True) # This is a computed field but not really
     fixing_commit = fields.Char('Fixing commit', tracking=True)
+    cause_infos = fields.Text('Cause infos', tracking=True, help="Cause of the error, investigation notes and any other useful data (for humans and agents)")
     fixing_pr_id = fields.Many2one('runbot.branch', 'Fixing PR', tracking=True, domain=[('is_pr', '=', True)])
     fixing_pr_alive = fields.Boolean('Fixing PR alive', related='fixing_pr_id.alive')
     fixing_pr_url = fields.Char('Fixing PR url', related='fixing_pr_id.branch_url')

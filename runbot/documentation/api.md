@@ -23,6 +23,7 @@ a build is one test of a batch (one per trigger) and can have child builds.
   (`previous_batch_id`, compare its commits with the first seen batch to find what broke), the first and last seen batches,
   the first done batch after it was last seen (`next_batch_id`, false if none ran since: the error may still happen) and the number of
   builds where it was seen per day over the last 30 days (`daily_counts`).
+  `cause_infos` is free text documenting the cause of the error, the investigation done and other useful data (false if empty).
 
 ## Conventions
 
