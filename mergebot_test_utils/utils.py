@@ -8,6 +8,7 @@ import json
 import re
 import time
 import typing
+from typing import Any
 
 import requests
 from lxml import html
@@ -363,3 +364,26 @@ def fakehook(port, env, repository, data, event='pull_request'):
     )
     r.raise_for_status()
     return r
+
+
+def staging_failure_automation(env, code: str):
+    selection = env['ir.model.fields.selection'].search([
+        ('value', '=', 'failure'),
+        ('field_id.name', '=', 'state'),
+        ('field_id.model', '=', 'runbot_merge.stagings')
+    ])
+    return env['base.automation'].create({
+        'name': 'error',
+        'trigger': 'on_state_set',
+        'model_id': selection.field_id.model_id.id,
+        'trigger_field_ids': selection.field_id.ids,
+        'trg_selection_field_id': selection.id,
+        'filter_pre_domain': [('state', '=', 'pending')],
+        'filter_domain': [('state', '=', 'failure')],
+        'action_server_ids': [(0, 0, {
+            'name': "error",
+            'state': 'code',
+            'model_id': selection.field_id.model_id.id,
+            'code': code,
+        })]
+    })

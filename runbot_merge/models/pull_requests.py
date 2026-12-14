@@ -2947,10 +2947,25 @@ class Stagings(models.Model):
         return True
 
     def try_splitting(self):
-        batches = len(self.batch_ids)
-        if batches > 1:
-            midpoint = math.ceil(batches / 2)
-            h, t = self.batch_ids[:midpoint], self.batch_ids[midpoint:]
+        # if any batch got blocked (failed), assume that's where the error was
+        if blocked := self.batch_ids.filtered('blocked'):
+            _logger.info(
+                "Staging %s failed: assumed caused by now-blocked %s, restage rest",
+                self,
+                blocked,
+            )
+            self.write({
+                'active': False,
+                'state': 'failure',
+                'reason': self.reason,
+                'likely_false_positive': False,
+            })
+            return False
+
+        batches = self.batch_ids
+        if len(batches) > 1:
+            midpoint = math.ceil(len(batches) / 2)
+            h, t = batches[:midpoint], batches[midpoint:]
             # NB: batches remain attached to their original staging
             sh, st = self.env['runbot_merge.split'].create([{
                 'target': self.target.id,
@@ -2993,7 +3008,7 @@ class Stagings(models.Model):
             if not reason:
                 continue
 
-            pr = next((pr for pr in self.batch_ids.prs if pr.repository == head.repository_id), None)
+            pr = next((pr for pr in batches.prs if pr.repository == head.repository_id), None)
 
             status = statuses[reason]
             viewmore = ''

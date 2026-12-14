@@ -3,7 +3,7 @@ import datetime
 import pytest
 import requests
 
-from utils import Commit, to_pr, seen, read_tracking_value, matches, fakehook
+from utils import Commit, to_pr, seen, read_tracking_value, matches, fakehook, staging_failure_automation
 
 
 def test_partner_merge(env):
@@ -765,26 +765,7 @@ def test_sync_commits_count(port, env, project, repo, users, config) -> None:
     assert pr_id.squash
 
 def test_automation_crash(env, project, repo, users, config) -> None:
-    selection = env['ir.model.fields.selection'].search([
-        ('value', '=', 'failure'),
-        ('field_id.name', '=', 'state'),
-        ('field_id.model', '=', 'runbot_merge.stagings')
-    ])
-    auto = env['base.automation'].create({
-        'name': 'error',
-        'trigger': 'on_state_set',
-        'model_id': selection.field_id.model_id.id,
-        'trigger_field_ids': selection.field_id.ids,
-        'trg_selection_field_id': selection.id,
-        'filter_pre_domain': [('state', '=', 'pending')],
-        'filter_domain': [('state', '=', 'failure')],
-        'action_server_ids': [(0, 0, {
-            'name': "error",
-            'state': 'code',
-            'model_id': selection.field_id.model_id.id,
-            'code': '1/0',
-        })]
-    })
+    auto = staging_failure_automation(env, '1/0')
 
     with repo:
         [m] = repo.make_commits(None, Commit('initial', tree={'m': 'm'}), ref='heads/master')
@@ -805,4 +786,49 @@ def test_automation_crash(env, project, repo, users, config) -> None:
     assert auto.message_ids.mapped('body') == [
         "<p>Crashed on runbot_merge.stagings(1,): division by zero</p>",
         "<p>Automation Rule created</p>",
+    ]
+
+def test_autonuke_on_fail(env, project, repo, users, config, botname) -> None:
+    # avoid parasitic comments from existing lifecycle stuff
+    env['base.automation'].search([]).active = False
+    with repo:
+        [m] = repo.make_commits(None, Commit('initial', tree={'m': 'm'}), ref='heads/master')
+
+        repo.make_commits(m, Commit('pr 1', tree={'n': 'n'}), ref='heads/pr1')
+        pr1 = repo.make_pr(target='master', head='pr1')
+        repo.post_status(pr1.head, 'success')
+        pr1.post_comment('hansen r+', config['role_reviewer']['token'])
+        repo.make_commits(m, Commit('pr 2', tree={'o': 'o'}), ref='heads/pr2')
+        pr2 = repo.make_pr(target='master', head='pr2')
+        repo.post_status(pr2.head, 'success')
+        pr2.post_comment('hansen r+', config['role_reviewer']['token'])
+
+    # before creating the cron, create an automation which sets PR1 as error
+    # when the staging fails
+    staging_failure_automation(env, f"""
+culprit = record.pr_ids.filtered(lambda p: p.number == {pr1.number})
+culprit['error'] = True
+env['runbot_merge.pull_requests.feedback'].create({{
+    'repository': culprit.repository.id,
+    'pull_request': culprit.number,
+    'message': "you have been a very bad boy",
+}})
+""")
+
+    env.run_crons()
+
+    with repo:
+        repo.post_status('staging.master', 'failure')
+    env.run_crons()
+
+    pr1_id = to_pr(env, pr1)
+    pr2_id = to_pr(env, pr2)
+
+    assert pr1_id.state == 'error'
+    assert pr2_id.state == 'ready'
+    assert not pr1_id.staging_id
+    assert pr2_id.staging_id, "pr2's split should have been staged"
+    assert pr1.comments == [
+        (users['reviewer'], 'hansen r+'),
+        (botname, "you have been a very bad boy"),
     ]
