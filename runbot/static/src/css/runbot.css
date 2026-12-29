@@ -363,3 +363,64 @@ dialog.modal {
 .text-bg-color_5 {
 	--runbot-tag-color: #5221b8;
 }
+
+.o_diff {
+	--runbot-diff-bar-height: 2rem;
+	background-color: #223;
+	color: #ddd;
+
+	table, tbody, tr, th, td {
+		display: block;
+		padding: 0;
+	}
+
+	.table-group-divider {
+		border-top: 0;
+	}
+
+	.o_diff_commit {
+		margin-bottom: 25px;
+
+		&.table-group-hidden {
+			margin-bottom: 1px;
+		}
+	}
+
+	.o_diff_commit_bar, .o_diff_file_bar {
+		position: sticky;
+
+		&:not(tr), > th {
+			gap: 0.75rem;
+			height: var(--runbot-diff-bar-height);
+		}
+	}
+
+	.o_diff_commit_bar {
+		top: 0;
+		z-index: 2;
+		background-color: #446;
+	}
+
+	.o_diff_file_bar {
+		top: var(--runbot-diff-bar-height);
+		z-index: 1;
+		background-color: #334;
+	}
+
+	.o_diff_text, .o_diff_file_bar {
+		font-family: SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	}
+
+	.o_diff_text {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
+	.o_diff_add {
+		color: #afa;
+	}
+
+	.o_diff_remove {
+		color: #faa;
+	}
+}
