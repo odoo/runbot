@@ -7,17 +7,7 @@ const CSRF_TOKEN_SELECTOR = "meta[name='csrf-token']";
  * any, or reloads the current page.
  */
 class ActionButton extends BaseButton {
-    connectedCallback() {
-        super.connectedCallback();
-        this.addEventListener("click", this._onAction);
-    }
-
-    disconnectedCallback() {
-        super.disconnectedCallback();
-        this.removeEventListener("click", this._onAction);
-    }
-
-    async _onAction() {
+    async onClick() {
         this.setAttribute("disabled", "");
         try {
             const response = await fetch(this.dataset.url, {

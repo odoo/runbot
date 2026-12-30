@@ -12,12 +12,6 @@ class ExpanderButton extends BaseButton {
         super.connectedCallback();
         this.expanded = !this.targets.some((target) => target.classList.contains(this.collapsedClass));
         this.render();
-        this.addEventListener("click", this._onToggle);
-    }
-
-    disconnectedCallback() {
-        super.disconnectedCallback();
-        this.removeEventListener("click", this._onToggle);
     }
 
     get targets() {
@@ -45,7 +39,7 @@ class ExpanderButton extends BaseButton {
         icon?.classList.toggle(COLLAPSED_ICON_CLASS, !this.expanded);
     }
 
-    _onToggle() {
+    onClick() {
         this.expanded = !this.expanded;
         this.render();
         // keep the state in the url, e.g. to restore it on reload
