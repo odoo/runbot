@@ -740,24 +740,15 @@ class Runbot(Controller):
         request.env['runbot.build.error']._parse_logs(ir_log, update_tags=True)
         return ''
 
-    @route(['/runbot/bundle/<int:bundle_id>/triggers/<string:action>'], type='http', auth='user', methods=['POST'], sitemap=False)
-    def configure_bundle_triggers(self, bundle_id, action, **kwargs):
-        if not request.env.user.has_group('runbot.group_user'):
+    @route(['/runbot/bundle/<int:bundle_id>/triggers/<string:mode>'], type='http', auth='user', methods=['POST'], sitemap=False)
+    def configure_bundle_triggers(self, bundle_id, mode, **kwargs):
+        if not request.env.user.has_group('runbot.group_user') or mode not in ('disabled', 'force', 'auto', 'light'):
             raise NotFound()
 
         bundle = request.env['runbot.bundle'].browse(bundle_id)
         if bundle.is_base or bundle.is_staging:
             raise NotFound()
-        if action == 'disable_all':
-            bundle.sudo()._configure_custom_trigger_start_mode('disabled')
-        elif action == 'force_all':
-            bundle.sudo()._configure_custom_trigger_start_mode('force')
-        elif action == 'auto_all':
-            bundle.sudo()._configure_custom_trigger_start_mode('auto')
-        elif action == 'light_all':
-            bundle.sudo()._configure_custom_trigger_start_mode('light')
-        else:
-            raise NotFound()
+        bundle.sudo()._configure_custom_trigger_start_mode(mode)
         return ''
 
     @route(['/runbot/bundle/<int:bundle_id>/toggle_freeze'], type='http', auth='user', methods=['POST'], sitemap=False)

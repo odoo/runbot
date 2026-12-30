@@ -107,16 +107,14 @@
                                                     <t t-set="modified_repos" t-value="bundle.branch_ids.remote_id.repo_id"/>
                                                     <t t-if="not bundle.trigger_custom_ids"> <t t-set="current_mode" t-value="'none'"/></t>
                                                     <t t-elif="all(trigger_custom.start_mode == 'disabled' for trigger_custom in bundle.trigger_custom_ids)"> <t t-set="current_mode" t-value="'disabled'"/></t>
-                                                    <t t-elif="all(trigger_custom.start_mode == 'force' for trigger_custom in bundle.trigger_custom_ids)"> <t t-set="current_mode" t-value="'force'"/></t>
                                                     <t t-elif="all(trigger_custom.start_mode == 'auto' for trigger_custom in bundle.trigger_custom_ids)"> <t t-set="current_mode" t-value="'auto'"/></t>
                                                     <t t-elif="all(trigger_custom.start_mode in ('light', 'auto') for trigger_custom in bundle.trigger_custom_ids)"> <t t-set="current_mode" t-value="'light'"/></t>
-                                                    <div class="btn-group" role="group" aria-label="Triggers configuration">
-                                                        <t t-foreach="[('disabled', 'disable_all', 'Disable all'), ('light', 'light_all', 'Light'), ('auto', 'auto_all', 'Default')]" t-as="mode">
-                                                            <action-button t-attf-class="btn btn-default btn-ssm {{'active' if current_mode == mode[0] else ''}}" t-att-aria-pressed="str(current_mode == mode[0]).lower()"
-                                                                t-attf-data-url="/runbot/bundle/{{bundle.id}}/triggers/{{mode[1]}}" t-out="mode[2]"/>
-                                                        </t>
+                                                    <div class="btn-group btn-group-ssm" role="group" aria-label="Triggers configuration">
+                                                        <action-button t-foreach="{'disabled': 'Disable all', 'light': 'Light', 'auto': 'Default'}" t-as="mode"
+                                                            t-attf-class="btn btn-default {{'active' if current_mode == mode else ''}}" t-att-aria-pressed="str(current_mode == mode).lower()"
+                                                            t-attf-data-url="/runbot/bundle/{{bundle.id}}/triggers/{{mode}}" t-out="mode_value"/>
                                                         <!-- highlighted when the triggers don't match any preset -->
-                                                        <expander-button t-if="bundle.trigger_custom_ids" t-attf-class="btn btn-default btn-ssm {{'active' if current_mode in ('custom', 'force') else ''}}" t-att-aria-current="'true' if current_mode in ('custom', 'force') else None"
+                                                        <expander-button t-if="bundle.trigger_custom_ids" t-attf-class="btn btn-default {{'active' if current_mode == 'custom' else ''}}" t-att-aria-current="'true' if current_mode == 'custom' else None"
                                                             data-target="#customTriggers" data-param="expand_custom" aria-controls="customTriggers">Custom <i class="fa fa-caret-down ms-1"/></expander-button>
                                                     </div>
                                                     <action-button t-if="needs_update" class="btn btn-default btn-ssm" t-attf-data-url="/runbot/bundle/{{bundle.id}}/force"><i class="fa fa-play"/> Apply</action-button>
