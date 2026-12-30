@@ -70,10 +70,9 @@ registry.category("web_tour.tours").add("runbot_frontend_main_flow", {
             content: "Disable all the triggers of the bundle",
             trigger: `[aria-label="Triggers configuration"] action-button:contains("Disable all")`,
             run: "click",
-            expectUnloadPage: true,
         },
         {
-            content: "The page is reloaded with the disabled preset active",
+            content: "The configuration is updated in place with the disabled preset active",
             trigger: `[aria-label="Triggers configuration"] action-button.active[aria-pressed="true"]:contains("Disable all")`,
         },
         {
@@ -94,14 +93,13 @@ registry.category("web_tour.tours").add("runbot_frontend_main_flow", {
             content: "Reset the triggers to their default",
             trigger: `[aria-label="Triggers configuration"] action-button:contains("Default")`,
             run: "click",
-            expectUnloadPage: true,
         },
         {
-            content: "The page is reloaded with the default preset active",
+            content: "The configuration is updated in place with the default preset active",
             trigger: `[aria-label="Triggers configuration"] action-button.active[aria-pressed="true"]:contains("Default")`,
         },
         {
-            content: "The custom triggers are still shown after the reload",
+            content: "The custom triggers are still shown after the update",
             trigger: `[aria-label="Triggers configuration"] expander-button[aria-expanded="true"]:contains("Custom")`,
         },
         {

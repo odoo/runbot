@@ -176,7 +176,7 @@ class Runbot(Controller):
         batch._log('Batch forced by %s', request.env.user.name)
         batch._prepare(auto_rebase=str2bool(auto_rebase, False), use_base_commits=str2bool(use_base_commits, False))
         batch._process()
-        return f'/runbot/batch/{batch.id}'
+        return request.redirect(f'/runbot/batch/{batch.id}')
 
     @route(['/runbot/batch/<int:batch_id>'], website=True, auth='public', type='http', sitemap=False)
     def batch(self, batch_id=None, **kwargs):
@@ -191,15 +191,15 @@ class Runbot(Controller):
         return request.render('runbot.batch', context)
 
     @route(['/runbot/batch/<int:batch_id>/prioritize'], auth='user', type='http', methods=['POST'], sitemap=False)
-    def batch_priority(self, batch_id=None, **kwargs):
+    def batch_priority(self, batch_id=None, location='/runbot', **kwargs):
         batch = request.env['runbot.batch'].browse(batch_id)
         batch.sudo().priority_level = int(batch.create_date.timestamp() - 3600)
-        return ''
+        return request.redirect(location)
 
     @route(['/runbot/batch/slot/<model("runbot.batch.slot"):slot>/build'], auth='user', type='http', methods=['POST'])
-    def slot_create_build(self, slot=None, **kwargs):
+    def slot_create_build(self, slot=None, location='/runbot', **kwargs):
         slot.sudo()._create_missing_build()
-        return ''
+        return request.redirect(location)
 
     @route([
         '/runbot/commit/<model("runbot.commit"):commit>',
@@ -224,7 +224,7 @@ class Runbot(Controller):
         return request.render('runbot.commit', context)
 
     @route(['/runbot/commit/resend/<int:status_id>'], auth='user', type='http', methods=['POST'])
-    def resend_status(self, status_id=None, **kwargs):
+    def resend_status(self, status_id=None, location='/runbot', **kwargs):
         CommitStatus = request.env['runbot.commit.status']
         status = CommitStatus.browse(status_id)
         if not status.exists():
@@ -238,7 +238,7 @@ class Runbot(Controller):
             new_status.description = 'Status resent by %s' % request.env.user.name
             new_status._send()
             _logger.info('github status %s resent by %s', status_id, request.env.user.name)
-        return ''
+        return request.redirect(location)
 
     @route([
         '/runbot/tree_hash/<string(minlength=6, maxlength=40):tree_hash>',
@@ -267,7 +267,7 @@ class Runbot(Controller):
     @route([
         '/runbot/build/<int:build_id>/<operation>',
     ], type='http', auth="user", methods=['POST'])
-    def build_operations(self, build_id, operation, location='', **post):
+    def build_operations(self, build_id, operation, location='/runbot', **post):
         build = request.env['runbot.build'].sudo().browse(build_id)
         build.check_access('read')
         if operation == 'rebuild':
@@ -275,12 +275,12 @@ class Runbot(Controller):
             # follow the new build when rebuilding from its own page
             suffix = f'/build/{build.id}'
             if urlsplit(location).path.endswith(suffix):
-                return location.replace(suffix, f'/build/{new_build.id}', 1)
+                location = location.replace(suffix, f'/build/{new_build.id}', 1)
         elif operation == 'kill':
             build._ask_kill()
         elif operation == 'wakeup':
             build._wake_up()
-        return ''
+        return request.redirect(location)
 
     @route([
         '/runbot/build/<int:build_id>',
@@ -424,11 +424,11 @@ class Runbot(Controller):
 
     @route(['/runbot/error/<int:build_error_id>/assign',
             ], type='http', auth='user', methods=['POST'], sitemap=False)
-    def build_errors_assign(self, build_error_id=None, **kwargs):
+    def build_errors_assign(self, build_error_id=None, location='/runbot', **kwargs):
         build_error = request.env['runbot.build.error'].browse(build_error_id)
         if not build_error.responsible and request.env.user._is_internal():
             build_error.sudo().responsible = request.env.user
-        return ''
+        return request.redirect(location)
 
     @route(['/runbot/errors',
             '/runbot/errors/page/<int:page>',
@@ -736,12 +736,12 @@ class Runbot(Controller):
         return werkzeug.utils.redirect(run_url)
 
     @route(['/runbot/parse_log/<model("ir.logging"):ir_log>'], type='http', auth='user', methods=['POST'], sitemap=False)
-    def parse_log(self, ir_log, **kwargs):
+    def parse_log(self, ir_log, location='/runbot', **kwargs):
         request.env['runbot.build.error']._parse_logs(ir_log, update_tags=True)
-        return ''
+        return request.redirect(location)
 
     @route(['/runbot/bundle/<int:bundle_id>/triggers/<string:mode>'], type='http', auth='user', methods=['POST'], sitemap=False)
-    def configure_bundle_triggers(self, bundle_id, mode, **kwargs):
+    def configure_bundle_triggers(self, bundle_id, mode, location='/runbot', **kwargs):
         if not request.env.user.has_group('runbot.group_user') or mode not in ('disabled', 'force', 'auto', 'light'):
             raise NotFound()
 
@@ -749,10 +749,10 @@ class Runbot(Controller):
         if bundle.is_base or bundle.is_staging:
             raise NotFound()
         bundle.sudo()._configure_custom_trigger_start_mode(mode)
-        return ''
+        return request.redirect(location)
 
     @route(['/runbot/bundle/<int:bundle_id>/toggle_freeze'], type='http', auth='user', methods=['POST'], sitemap=False)
-    def toggle_freeze_tag(self, bundle_id, **kwargs):
+    def toggle_freeze_tag(self, bundle_id, location='/runbot', **kwargs):
         if not request.env.user.has_group('runbot.group_freeze_leader'):
             raise Forbidden("Only Freeze Leaders can toggle the next freeze tag")
         bundle = request.env['runbot.bundle'].browse(bundle_id)
@@ -762,7 +762,7 @@ class Runbot(Controller):
             raise Forbidden("Base or Staging's bundle cannot be tagged")
         tag = bundle.project_id.next_freeze_tag_id
         if not tag:
-            return ''
+            return request.redirect(location)
         msg = f"freeze {bundle.project_id.next_freeze_tag_id.name}"
         if tag in bundle.tag_ids:
             bundle.sudo().tag_ids -= tag
@@ -770,10 +770,10 @@ class Runbot(Controller):
         else:
             bundle.sudo().tag_ids |= tag
             bundle.sudo().with_context(mail_create_nosubscribe=True).message_post(body=f"Added to {msg}")
-        return ''
+        return request.redirect(location)
 
     @route(['/runbot/trigger_custom/<int:trigger_custom_id>/set_mode/<string:mode>'], type='http', auth='user', methods=['POST'], sitemap=False)
-    def configure_custom_trigger(self, trigger_custom_id, mode, **kwargs):
+    def configure_custom_trigger(self, trigger_custom_id, mode, location='/runbot', **kwargs):
         if not request.env.user.has_group('runbot.group_user'):
             raise NotFound()
         trigger_custom = request.env['runbot.bundle.trigger.custom'].browse(trigger_custom_id)
@@ -782,7 +782,7 @@ class Runbot(Controller):
             raise NotFound()
 
         trigger_custom.sudo().start_mode = mode
-        return ''
+        return request.redirect(location)
 
     @route(['/runbot/trigger/report/<model("runbot.trigger"):trigger_id>'], type='http', auth='user', website=True, sitemap=False)
     def report_view(self, trigger_id=None, **kwargs):

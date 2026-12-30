@@ -102,7 +102,7 @@
                                             </dd>
                                             <t groups="base.group_user" t-if="not bundle.sticky and not bundle.is_base">
                                                 <dt>Configuration</dt>
-                                                <dd>
+                                                <dd t-attf-data-action-region="bundle-{{bundle.id}}-configuration">
                                                     <t t-set="current_mode" t-value="'custom'"/>
                                                     <t t-set="modified_repos" t-value="bundle.branch_ids.remote_id.repo_id"/>
                                                     <t t-if="not bundle.trigger_custom_ids"> <t t-set="current_mode" t-value="'none'"/></t>
