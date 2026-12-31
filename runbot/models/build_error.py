@@ -125,8 +125,8 @@ class BuildErrorSeenMixin(models.AbstractModel):
         log_date_per_error = self._get_log_dates(start_date, end_date + relativedelta(days=1))
         for error in self:
 
-            fixing_prs = {pr.bundle_id.version_id.id: pr for pr in (error.fixing_pr_id | error.fixing_pr_id.forwardport_ids).filtered('close_date')}
-            breaking_prs = {pr.bundle_id.version_id.id: pr for pr in (error.breaking_pr_id | error.breaking_pr_id.forwardport_ids).filtered('close_date')}
+            fixing_prs = {pr.bundle_id.version_id.id: pr for pr in (error.fixing_pr_id | error.fixing_pr_id.forwardport_ids).filtered(lambda pr: pr.close_date and not pr.alive)}
+            breaking_prs = {pr.bundle_id.version_id.id: pr for pr in (error.breaking_pr_id | error.breaking_pr_id.forwardport_ids).filtered(lambda pr: pr.close_date and not pr.alive)}
             fixing_pr_close_dates = {pr.bundle_id.version_id.id: pr.close_date.strftime("%Y-%m-%d") for pr in fixing_prs.values()}
             breaking_pr_close_dates = {pr.bundle_id.version_id.id: pr.close_date.strftime("%Y-%m-%d") for pr in breaking_prs.values()}
             project_id = error.first_seen_build_id.params_id.project_id.id
@@ -151,7 +151,7 @@ class BuildErrorSeenMixin(models.AbstractModel):
                     breaking_pr = breaking_prs[version_id]
                     breaking_next_day = (breaking_pr.close_date + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
                     if breaking_next_day == date_str and bundle_create_date < (breaking_pr.close_date + datetime.timedelta(days=1)):
-                        breaking_pr_close_dates['version_id'] = (breaking_pr.close_date + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+                        breaking_pr_close_dates[version_id] = (breaking_pr.close_date + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
                 x_index = x_indexes.get(date_str)
                 y_index = y_indexes.get(version_id)
                 if x_index is not None and y_index is not None:
