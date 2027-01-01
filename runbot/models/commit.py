@@ -1,5 +1,7 @@
 
 import datetime
+import hashlib
+import re
 import subprocess
 
 from ..common import os, RunbotException, make_github_session, s2human_long, transactioncache
@@ -11,6 +13,10 @@ from odoo.exceptions import ValidationError
 import logging
 
 _logger = logging.getLogger(__name__)
+
+SHOW_COMMIT_RE = re.compile(r'^(?:commit )?(?=[0-9a-f]{40}$)', re.MULTILINE)
+SHOW_FILE_RE = re.compile(r'^diff --(?:git .* "?b/|cc |combined )', re.MULTILINE)
+SHOW_PR_RE = re.compile(r'^\s*(?:closes|part-of:) ([\w.-]+/[\w.-]+#\d+)', re.MULTILINE | re.IGNORECASE)
 
 
 class Commit(models.Model):
@@ -287,6 +293,42 @@ class CommitLink(models.Model):
     def _compute_tree_hash(self):
         for link in self:
             link.tree_hash = link.commit_id.tree_hash
+
+    def _parse_git_show(self, output):
+        commits = []
+        for commit_text in SHOW_COMMIT_RE.split(output)[1:]:
+            description, *files_text = SHOW_FILE_RE.split(commit_text)
+            headers, _, message = description.partition('\n\n')
+            name, *headers = headers.split('\n')
+            headers = dict(header.split(':', 1) for header in headers)
+            title, _, body = message.replace('\n    ', '\n').strip().partition('\n')
+            pr = SHOW_PR_RE.search(message)
+            url = f'https://github.com/{self.commit_id.repo_id.main_remote_id.short_name}/commit/{name}'
+            files = []
+            for file_text in files_text:
+                file_name, _, diff = file_text.strip('\n').partition('\n')
+                file_name = file_name.rstrip('"')
+                hunks = diff.partition('\n@@')[2]
+                files.append({
+                    'name': file_name,
+                    'url': f'{url}#diff-{hashlib.sha256(file_name.encode()).hexdigest()}',
+                    'lines': diff.split('\n'),
+                    'add': hunks.count('\n+'),
+                    'remove': hunks.count('\n-'),
+                })
+            commits.append({
+                'name': name,
+                'url': url,
+                'author': headers['Author'].rsplit(' <', 1)[0].strip(),
+                'date': headers['Date'].strip(),
+                'title': title,
+                'body': body.strip(),
+                'pr': pr and pr[1],
+                'files': files,
+                'add': sum(file['add'] for file in files),
+                'remove': sum(file['remove'] for file in files),
+            })
+        return commits
 
     @api.model
     def _gc_diff(self, delta_days=180):

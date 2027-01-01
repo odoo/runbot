@@ -3,66 +3,68 @@
     <data>
         <template id="runbot.commit_link_details">
             <t t-call="runbot.layout" groups="base.group_user">
+                <style>html { scroll-padding-top: 5rem; overflow-anchor: none; }</style>
+                <data-table data-group="true" data-group-header-click="false">
+                <button type="button" class="btn btn-sm btn-outline-primary ms-2" data-toggle="table-group-collapse"/>
                 <t t-foreach="commit_links" t-as="commit_link">
                     <t t-set="commit" t-value="commit_link.commit_id"/>
                     <t t-set="collapse" t-value="'collapse' + str(commit_link.id)"/>
-                    <t t-set="href" t-value="'#' + collapse"/>
-                    <div class="container sticky-top bg-body" style="margin-left: 50%;">
-                        <p>
-                            <span type="button" data-bs-toggle="collapse" t-att-data-bs-target="href" role="button" aria-expanded="true" t-att-aria-controls="collapse"><i class="fa fa-toggle-up"/></span>
-                                <a t-attf-href="/runbot/commit/#{commit.id}">
-                                    <span t-esc="commit.dname"/>
-                                    <span t-esc="'+%s' % commit_link.diff_add" class="text-success"/>
-                                    <span t-esc="'-%s' % commit_link.diff_remove" class="text-danger"/>
-                                    <span class="text-info-emphasis">
-                                        (
-                                        <span t-esc="commit_link.file_changed"/>
-                                        <i class="fa fa-file"/>
-                                        )
-                                        <span io="behind">(
-                                            <span t-esc="'%s ahead' % commit_link.base_ahead" class="text-success"/>
-                                            ,
-                                            <span t-esc="'%s behind' % commit_link.base_behind" class="text-danger"/>
-                                        )</span>
-                                    </span>
-                                </a>
-                                <br/>
-                                Branch: <span t-esc="commit_link.branch_id.name"/><br/>
-                                Version: <span t-esc="commit_link.branch_id.bundle_id.version_id.name"/><br/>
-                                Base head:<span t-esc="commit_link.base_commit_id.name"/><br/>
-                                Merge base:<span t-esc="commit_link.merge_base_commit_id.name"/><br/>
-                        </p>
+                    <t t-set="diff" t-value="diff_by_commit_link_ids.get(commit_link.id, '')"/>
+                    <t t-set="diff_commits" t-value="commit_link._parse_git_show(diff)"/>
+                    <div class="d-flex flex-wrap column-gap-3 p-2">
+                        <span type="button" data-bs-toggle="collapse" t-attf-data-bs-target="##{collapse}" role="button" aria-expanded="true" t-att-aria-controls="collapse"><i class="fa fa-toggle-up"/></span>
+                        <a t-attf-href="/runbot/commit/#{commit.id}" t-out="commit.dname"/>
+                        <span title="Branch" t-out="commit_link.branch_id.name"/>
+                        <span title="Version" t-out="commit_link.branch_id.bundle_id.version_id.name"/>
+                        <span>
+                            <span t-out="'+%s' % commit_link.diff_add" class="text-success"/>
+                            <span t-out="'-%s' % commit_link.diff_remove" class="text-danger"/>
+                        </span>
+                        <span><t t-out="commit_link.file_changed"/> <i class="fa fa-file"/></span>
+                        <span t-attf-title="Base head: #{commit_link.base_commit_id.name}">
+                            <span t-out="'%s ahead' % commit_link.base_ahead" class="text-success"/>,
+                            <span t-out="'%s behind' % commit_link.base_behind" class="text-danger"/>
+                        </span>
                     </div>
-                    <div t-att-id="collapse" class="collapsed show" style="background-color:#223;color:CCC;padding:10px;">
-                        <t t-set="diff_command" t-value="str(commit_link.merge_base_commit_id.name) +'..'+commit.name"/>
-                        <i> &gt; git -C <t t-esc="commit.repo_id.name"/> show <t t-esc="diff_command"/> </i>
-                        <t t-set="diff" t-value="diff_by_commit_link_ids.get(int(commit_link.id),'')"/>
-                        <t t-set="commits" t-value="diff.split('\ncommit ')"/>
-                        <div>
-                        <t t-foreach="commits" t-as="commit_desc">
-                            <t t-set="commit_name" t-value="commit_desc.split('\n', 1)[0]"/>
-                            <t t-set="commit_desc" t-value="'commit ' + commit_desc"/>
-                            <!--t t-set="pr" t-value="commit_desc.split(commit.repo_id.main_remote_id.short_name+'#')[1].split('\n')[0] if commit.repo_id.main_remote_id.short_name+'#' in commit_desc else None"/-->
-                            <t t-set="url" t-value="'https://github.com/%s/commit/%s' % (commit.repo_id.main_remote_id.short_name, commit_name)"/>
-                            <a t-att-href="url" t-att-title="commit_name" target="_blank">
-                            <div style="border-bottom:25px solid #ccc;">
-                                <t t-foreach="commit_desc.split('\n')" t-as="line">
-                                    <t t-set="color" t-value="'#DDD'"/>
-                                    <t t-set="color" t-value="'#faa'" t-if="line.startswith('-')"/>
-                                    <t t-set="color" t-value="'#afa'" t-if="line.startswith('+')"/>
-                                    <t t-if="line_first">
-                                        <div t-esc="line" class="sticky-top bg-dark" t-attf-style="margin-right: 50%; font-family:SFMono-Regular, Menlo, Monaco, Consolas,monospace;white-space-collapse: preserve;color:{{color}}"/>
-                                    </t>
-                                    <t t-else="">
-                                        <div t-esc="line" t-attf-style="font-family:SFMono-Regular, Menlo, Monaco, Consolas,monospace;white-space-collapse: preserve;color:{{color}}"/>
-                                    </t>
-                                </t>
-                            </div>
-                            </a>
-                        </t>
-                        </div>
+                    <div t-att-id="collapse" class="collapse show o_diff">
+                        <i class="d-block p-2">&gt; git -C <t t-out="commit.repo_id.name"/> show <t t-out="commit_link.merge_base_commit_id.name"/>..<t t-out="commit.name"/></i>
+                        <div t-if="diff and not diff_commits" class="o_diff_text p-2" t-out="diff"/>
+                        <table>
+                            <tbody t-foreach="diff_commits" t-as="diff_commit" class="table-group-divider o_diff_commit">
+                                <tr class="o_diff_commit_bar">
+                                    <th class="d-flex align-items-center px-2 fw-normal">
+                                        <span class="text-nowrap"><t t-out="commit.repo_id.name"/> <t t-out="diff_commit['name'][:12]"/></span>
+                                        <a t-att-href="diff_commit['url']" target="_blank" class="text-reset" title="View Commit on Github"><i class="fa fa-github"/></a>
+                                        <a t-if="diff_commit['pr']" t-attf-href="https://github.com/#{diff_commit['pr'].replace('#', '/pull/')}" target="_blank" class="text-reset text-nowrap" title="View PR on Github"><i class="fa fa-code-fork"/> <t t-out="diff_commit['pr']"/></a>
+                                        <b class="text-truncate" t-att-title="diff_commit['title']" t-out="diff_commit['title']"/>
+                                        <span class="text-nowrap" t-att-title="diff_commit['date']" t-out="diff_commit['author']"/>
+                                        <span class="text-nowrap">
+                                            <span class="o_diff_add" t-out="'+%s' % diff_commit['add']"/>
+                                            <span class="o_diff_remove" t-out="'-%s' % diff_commit['remove']"/>
+                                        </span>
+                                    </th>
+                                </tr>
+                                <tr>
+                                    <td>
+                                        <div class="o_diff_text p-2"><t t-out="diff_commit['date']"/><t t-if="diff_commit['body']" t-out="'\n\n' + diff_commit['body']"/></div>
+                                        <div t-foreach="diff_commit['files']" t-as="diff_file" class="table-group-divider">
+                                            <div class="table-group-header o_diff_file_bar d-flex align-items-center px-2">
+                                                <span class="text-truncate" t-att-title="diff_file['name']" t-out="diff_file['name']"/>
+                                                <a t-att-href="diff_file['url']" target="_blank" class="text-reset" title="View File Diff on Github"><i class="fa fa-github"/></a>
+                                                <span class="text-nowrap">
+                                                    <span class="o_diff_add" t-out="'+%s' % diff_file['add']"/>
+                                                    <span class="o_diff_remove" t-out="'-%s' % diff_file['remove']"/>
+                                                </span>
+                                            </div>
+                                            <div class="o_diff_text px-2"><div t-foreach="diff_file['lines']" t-as="line" t-att-class="'o_diff_add' if line.startswith('+') else 'o_diff_remove' if line.startswith('-') else None" t-out="line or ' '"/></div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                 </t>
+                </data-table>
             </t>
         </template>
     </data>
