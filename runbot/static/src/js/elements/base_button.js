@@ -2,6 +2,7 @@
  * A lightweight base class for accessible custom buttons in the Light DOM.
  * Automatically manages ARIA semantics, keyboard navigation (Enter/Space),
  * and focus states without relying on Shadow DOM or native wrapper elements.
+ * Subclasses implement `onClick`, only called while the button is enabled.
  */
 export class BaseButton extends HTMLElement {
     static get observedAttributes() {
@@ -54,6 +55,10 @@ export class BaseButton extends HTMLElement {
         if (this.hasAttribute("disabled")) {
             event.stopImmediatePropagation();
             event.preventDefault();
+            return;
         }
+        this.onClick(event);
     }
+
+    onClick() {}
 }

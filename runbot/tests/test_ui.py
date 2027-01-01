@@ -102,6 +102,29 @@ class TestRunbotUi(HttpCase):
 
         self.start_tour('/runbot', 'runbot_frontend_main_flow', login='admin')
 
+        self.assertEqual(bundle.trigger_custom_ids.mapped('start_mode'), ['auto'])
+        rebuild = self.env['runbot.build'].search([('build_type', '=', 'rebuild')])
+        self.assertEqual(rebuild.params_id, build.params_id)
+        self.assertEqual(build.create_batch_id.slot_ids.build_id, rebuild)
+
+    def test_frontend_error_flow(self):
+        error = self.env['runbot.build.error'].create({'name': 'Frontend tour error'})
+        error_content = self.env['runbot.build.error.content'].create({
+            'error_id': error.id,
+            'content': 'Frontend tour error',
+        })
+        # only the errors seen several times are listed
+        for description in ('Error tour older build', 'Error tour newer build'):
+            self.env['runbot.build.error.link'].create({
+                'build_id': self._create_done_build(self.project.master_bundle_id, description).id,
+                'error_content_id': error_content.id,
+                'log_date': fields.Datetime.now(),
+            })
+
+        self.start_tour('/runbot/errors', 'runbot_frontend_error_flow', login='admin')
+
+        self.assertEqual(error.responsible, self.env.ref('base.user_admin'))
+
     def test_stats_main_flow(self):
         bundle = self.env['runbot.bundle'].create({
             'name': 'ui-tour-stats',
